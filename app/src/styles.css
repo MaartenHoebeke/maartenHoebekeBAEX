@@ -336,14 +336,47 @@ input[type='search'],
 select,
 textarea {
   width: 100%;
-  padding: 8px 11px;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
   font-family: inherit;
   font-size: 0.875rem;
-  background: #ffffff;
+  line-height: 1.25;
+  background-color: #ffffff;
   color: var(--text-main);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+input[type='text'],
+input[type='email'],
+input[type='password'],
+input[type='number'],
+input[type='datetime-local'],
+input[type='search'],
+select:not([multiple]) {
+  height: 38px;
+  min-height: 38px;
+  padding: 0 11px;
+}
+
+input[type='search'] {
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+select:not([multiple]) {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2364748b' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 16px 16px;
+}
+
+textarea {
+  padding: 8px 11px;
+  min-height: 84px;
+  height: auto;
 }
 
 input:focus,
