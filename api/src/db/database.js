@@ -10,6 +10,41 @@ const __dirname = path.dirname(__filename);
 const SCHEMA_PATH = path.resolve(__dirname, '../../sql/schema.sql');
 const SEED_PATH = path.resolve(__dirname, '../../sql/seed.sql');
 
+const USER_SELECT = `
+  SELECT u.*, c.name AS company_name
+  FROM users u
+  LEFT JOIN companies c ON c.id = u.company_id
+`;
+
+const ROOM_SELECT_FIELDS = `
+  sr.*,
+  h.name AS hall_name,
+  h.floor AS floor,
+  dc.id AS datacenter_id,
+  dc.code AS datacenter_code,
+  dc.name AS datacenter_name,
+  c.name AS company_name
+`;
+
+const ROOM_JOINS = `
+  JOIN halls h ON h.id = sr.hall_id
+  JOIN datacenters dc ON dc.id = h.datacenter_id
+  JOIN companies c ON c.id = sr.company_id
+`;
+
+function toMysqlDateTime(value) {
+  if (!value) return null;
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toISOString().slice(0, 23).replace('T', ' ');
+}
+
+function toIso(value) {
+  if (!value) return null;
+  const d = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
 async function runSqlFile(executor, filePath) {
   const rawSql = fs.readFileSync(filePath, 'utf-8');
   const withoutComments = rawSql
@@ -27,23 +62,9 @@ async function runSqlFile(executor, filePath) {
   }
 }
 
-function toMysqlDateTime(value) {
-  if (!value) return null;
-  const d = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(d.getTime())) return null;
-  return d.toISOString().slice(0, 23).replace('T', ' ');
-}
-
-function toIso(value) {
-  if (!value) return null;
-  const d = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
-}
-
 /**
  * MySQL-backed relational repository using mysql2/promise connection pooling.
- * Automatically creates the database, applies api/sql/schema.sql, and seeds initial
- * data when the users table is empty.
+ * Distinct read and write methods remain separated per domain entity for clear boundaries.
  */
 export class MysqlDatabase {
   constructor(dbConfig = {}) {
@@ -58,7 +79,6 @@ export class MysqlDatabase {
   }
 
   async init() {
-    // Ensure target schema database exists before opening the connection pool.
     const adminConn = await mysql.createConnection({
       host: this.dbConfig.host,
       port: this.dbConfig.port,
@@ -102,12 +122,33 @@ export class MysqlDatabase {
     }
   }
 
-  async resetToSeed() {
+  async withTransaction(fn) {
     const conn = await this.pool.getConnection();
     try {
       await conn.beginTransaction();
+      const result = await fn(conn);
+      await conn.commit();
+      return result;
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
+  }
 
-      // Clear tables in reverse foreign-key dependency order before running seed.sql
+  async queryOne(sql, params = []) {
+    const [rows] = await this.pool.query(sql, params);
+    return rows[0] || null;
+  }
+
+  async countWhere(table, column, value) {
+    const row = await this.queryOne(`SELECT COUNT(*) AS cnt FROM ${table} WHERE ${column} = ?`, [value]);
+    return Number(row?.cnt || 0);
+  }
+
+  async resetToSeed() {
+    await this.withTransaction(async (conn) => {
       for (const table of [
         'access_logs',
         'badge_room_access',
@@ -120,15 +161,8 @@ export class MysqlDatabase {
       ]) {
         await conn.query(`DELETE FROM ${table}`);
       }
-
       await runSqlFile(conn, SEED_PATH);
-      await conn.commit();
-    } catch (err) {
-      await conn.rollback();
-      throw err;
-    } finally {
-      conn.release();
-    }
+    });
   }
 
   // --- Row mapping helpers ---
@@ -147,9 +181,7 @@ export class MysqlDatabase {
       createdAt: toIso(row.created_at),
       updatedAt: toIso(row.updated_at)
     };
-    if (includePasswordHash) {
-      mapped.passwordHash = row.password_hash;
-    }
+    if (includePasswordHash) mapped.passwordHash = row.password_hash;
     return mapped;
   }
 
@@ -210,50 +242,29 @@ export class MysqlDatabase {
   // --- Users & Auth ---
 
   async findUserById(id, options = {}) {
-    const [rows] = await this.pool.query(
-      `SELECT u.*, c.name AS company_name
-       FROM users u
-       LEFT JOIN companies c ON c.id = u.company_id
-       WHERE u.id = ?
-       LIMIT 1`,
-      [id]
-    );
-    return this.mapUserRow(rows[0], options);
+    const row = await this.queryOne(`${USER_SELECT} WHERE u.id = ? LIMIT 1`, [id]);
+    return this.mapUserRow(row, options);
   }
 
   async findUserByEmail(email, options = {}) {
-    const [rows] = await this.pool.query(
-      `SELECT u.*, c.name AS company_name
-       FROM users u
-       LEFT JOIN companies c ON c.id = u.company_id
-       WHERE LOWER(u.email) = LOWER(?)
-       LIMIT 1`,
-      [email]
-    );
-    return this.mapUserRow(rows[0], options);
+    const row = await this.queryOne(`${USER_SELECT} WHERE LOWER(u.email) = LOWER(?) LIMIT 1`, [email]);
+    return this.mapUserRow(row, options);
   }
 
   async isEmailTaken(email, excludeUserId = null) {
-    const [rows] = excludeUserId
-      ? await this.pool.query(
-          'SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND id <> ? LIMIT 1',
-          [email, excludeUserId]
-        )
-      : await this.pool.query('SELECT id FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1', [email]);
-    return rows.length > 0;
+    const row = excludeUserId
+      ? await this.queryOne('SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND id <> ? LIMIT 1', [
+          email,
+          excludeUserId
+        ])
+      : await this.queryOne('SELECT id FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1', [email]);
+    return Boolean(row);
   }
 
   async listUsers({ role } = {}) {
-    const params = [];
-    let sql = `SELECT u.*, c.name AS company_name
-               FROM users u
-               LEFT JOIN companies c ON c.id = u.company_id`;
-    if (role) {
-      sql += ' WHERE u.role = ?';
-      params.push(role);
-    }
-    sql += ' ORDER BY u.created_at ASC';
-    const [rows] = await this.pool.query(sql, params);
+    const params = role ? [role] : [];
+    const where = role ? 'WHERE u.role = ?' : '';
+    const [rows] = await this.pool.query(`${USER_SELECT} ${where} ORDER BY u.created_at ASC`, params);
     return rows.map((r) => this.mapUserRow(r));
   }
 
@@ -302,12 +313,8 @@ export class MysqlDatabase {
   // --- Companies ---
 
   async listCompanies({ companyId } = {}) {
-    const params = [];
-    let where = '';
-    if (companyId) {
-      where = 'WHERE c.id = ?';
-      params.push(companyId);
-    }
+    const params = companyId ? [companyId] : [];
+    const where = companyId ? 'WHERE c.id = ?' : '';
     const [rows] = await this.pool.query(
       `SELECT c.*,
               (SELECT COUNT(*) FROM server_rooms sr WHERE sr.company_id = c.id) AS room_count,
@@ -322,18 +329,17 @@ export class MysqlDatabase {
   }
 
   async findCompanyById(id) {
-    const [rows] = await this.pool.query('SELECT * FROM companies WHERE id = ? LIMIT 1', [id]);
-    return this.mapCompanyRow(rows[0]);
+    return this.mapCompanyRow(await this.queryOne('SELECT * FROM companies WHERE id = ? LIMIT 1', [id]));
   }
 
   async findCompanyByName(name, excludeId = null) {
-    const [rows] = excludeId
-      ? await this.pool.query(
-          'SELECT * FROM companies WHERE LOWER(name) = LOWER(?) AND id <> ? LIMIT 1',
-          [name, excludeId]
-        )
-      : await this.pool.query('SELECT * FROM companies WHERE LOWER(name) = LOWER(?) LIMIT 1', [name]);
-    return this.mapCompanyRow(rows[0]);
+    const row = excludeId
+      ? await this.queryOne('SELECT * FROM companies WHERE LOWER(name) = LOWER(?) AND id <> ? LIMIT 1', [
+          name,
+          excludeId
+        ])
+      : await this.queryOne('SELECT * FROM companies WHERE LOWER(name) = LOWER(?) LIMIT 1', [name]);
+    return this.mapCompanyRow(row);
   }
 
   async createCompany(company) {
@@ -353,15 +359,10 @@ export class MysqlDatabase {
   }
 
   async companyHasDependencies(id) {
-    const [[roomRow]] = await this.pool.query(
-      'SELECT COUNT(*) AS cnt FROM server_rooms WHERE company_id = ?',
-      [id]
+    return (
+      (await this.countWhere('server_rooms', 'company_id', id)) > 0 ||
+      (await this.countWhere('users', 'company_id', id)) > 0
     );
-    const [[userRow]] = await this.pool.query(
-      'SELECT COUNT(*) AS cnt FROM users WHERE company_id = ?',
-      [id]
-    );
-    return Number(roomRow.cnt) > 0 || Number(userRow.cnt) > 0;
   }
 
   async deleteCompany(id) {
@@ -371,9 +372,11 @@ export class MysqlDatabase {
   // --- Infrastructure (Datacenters -> Halls -> Server Rooms) ---
 
   async getInfrastructureTree({ companyId } = {}) {
-    const [dcs] = await this.pool.query('SELECT * FROM datacenters ORDER BY code ASC');
-    const [halls] = await this.pool.query('SELECT * FROM halls ORDER BY name ASC');
-    const rooms = await this.listRooms({ companyId });
+    const [[dcs], [halls], rooms] = await Promise.all([
+      this.pool.query('SELECT * FROM datacenters ORDER BY code ASC'),
+      this.pool.query('SELECT * FROM halls ORDER BY name ASC'),
+      this.listRooms({ companyId })
+    ]);
 
     return dcs.map((dc) => ({
       id: dc.id,
@@ -395,21 +398,14 @@ export class MysqlDatabase {
   }
 
   async findDatacenterById(id) {
-    const [rows] = await this.pool.query('SELECT * FROM datacenters WHERE id = ? LIMIT 1', [id]);
-    if (!rows[0]) return null;
-    const dc = rows[0];
-    return {
-      id: dc.id,
-      code: dc.code,
-      name: dc.name,
-      location: dc.location,
-      createdAt: toIso(dc.created_at)
-    };
+    const dc = await this.queryOne('SELECT * FROM datacenters WHERE id = ? LIMIT 1', [id]);
+    return dc
+      ? { id: dc.id, code: dc.code, name: dc.name, location: dc.location, createdAt: toIso(dc.created_at) }
+      : null;
   }
 
   async findDatacenterByCode(code) {
-    const [rows] = await this.pool.query('SELECT * FROM datacenters WHERE UPPER(code) = UPPER(?) LIMIT 1', [code]);
-    return rows[0] || null;
+    return this.queryOne('SELECT * FROM datacenters WHERE UPPER(code) = UPPER(?) LIMIT 1', [code]);
   }
 
   async createDatacenter(dc) {
@@ -421,8 +417,7 @@ export class MysqlDatabase {
   }
 
   async datacenterHasHalls(id) {
-    const [[row]] = await this.pool.query('SELECT COUNT(*) AS cnt FROM halls WHERE datacenter_id = ?', [id]);
-    return Number(row.cnt) > 0;
+    return (await this.countWhere('halls', 'datacenter_id', id)) > 0;
   }
 
   async deleteDatacenter(id) {
@@ -430,24 +425,19 @@ export class MysqlDatabase {
   }
 
   async findHallById(id) {
-    const [rows] = await this.pool.query('SELECT * FROM halls WHERE id = ? LIMIT 1', [id]);
-    if (!rows[0]) return null;
-    const h = rows[0];
-    return {
-      id: h.id,
-      datacenterId: h.datacenter_id,
-      name: h.name,
-      floor: h.floor,
-      createdAt: toIso(h.created_at)
-    };
+    const h = await this.queryOne('SELECT * FROM halls WHERE id = ? LIMIT 1', [id]);
+    return h
+      ? { id: h.id, datacenterId: h.datacenter_id, name: h.name, floor: h.floor, createdAt: toIso(h.created_at) }
+      : null;
   }
 
   async hallExistsInDatacenter(datacenterId, name) {
-    const [rows] = await this.pool.query(
-      'SELECT id FROM halls WHERE datacenter_id = ? AND LOWER(name) = LOWER(?) LIMIT 1',
-      [datacenterId, name]
+    return Boolean(
+      await this.queryOne('SELECT id FROM halls WHERE datacenter_id = ? AND LOWER(name) = LOWER(?) LIMIT 1', [
+        datacenterId,
+        name
+      ])
     );
-    return rows.length > 0;
   }
 
   async createHall(hall) {
@@ -459,8 +449,7 @@ export class MysqlDatabase {
   }
 
   async hallHasRooms(id) {
-    const [[row]] = await this.pool.query('SELECT COUNT(*) AS cnt FROM server_rooms WHERE hall_id = ?', [id]);
-    return Number(row.cnt) > 0;
+    return (await this.countWhere('server_rooms', 'hall_id', id)) > 0;
   }
 
   async deleteHall(id) {
@@ -468,24 +457,11 @@ export class MysqlDatabase {
   }
 
   async listRooms({ companyId } = {}) {
-    const params = [];
-    let where = '';
-    if (companyId) {
-      where = 'WHERE sr.company_id = ?';
-      params.push(companyId);
-    }
+    const params = companyId ? [companyId] : [];
+    const where = companyId ? 'WHERE sr.company_id = ?' : '';
     const [rows] = await this.pool.query(
-      `SELECT sr.*,
-              h.name AS hall_name,
-              h.floor AS floor,
-              dc.id AS datacenter_id,
-              dc.code AS datacenter_code,
-              dc.name AS datacenter_name,
-              c.name AS company_name
-       FROM server_rooms sr
-       JOIN halls h ON h.id = sr.hall_id
-       JOIN datacenters dc ON dc.id = h.datacenter_id
-       JOIN companies c ON c.id = sr.company_id
+      `SELECT ${ROOM_SELECT_FIELDS}
+       FROM server_rooms sr ${ROOM_JOINS}
        ${where}
        ORDER BY dc.code ASC, h.name ASC, sr.name ASC`,
       params
@@ -494,45 +470,23 @@ export class MysqlDatabase {
   }
 
   async findRoomById(id) {
-    const [rows] = await this.pool.query(
-      `SELECT sr.*,
-              h.name AS hall_name,
-              h.floor AS floor,
-              dc.id AS datacenter_id,
-              dc.code AS datacenter_code,
-              dc.name AS datacenter_name,
-              c.name AS company_name
-       FROM server_rooms sr
-       JOIN halls h ON h.id = sr.hall_id
-       JOIN datacenters dc ON dc.id = h.datacenter_id
-       JOIN companies c ON c.id = sr.company_id
-       WHERE sr.id = ?
-       LIMIT 1`,
+    const row = await this.queryOne(
+      `SELECT ${ROOM_SELECT_FIELDS} FROM server_rooms sr ${ROOM_JOINS} WHERE sr.id = ? LIMIT 1`,
       [id]
     );
-    return this.mapRoomRow(rows[0]);
+    return this.mapRoomRow(row);
   }
 
   async createRoom(room) {
     await this.pool.query(
       'INSERT INTO server_rooms (id, hall_id, company_id, name, rack_count, security_level, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [
-        room.id,
-        room.hallId,
-        room.companyId,
-        room.name,
-        room.rackCount,
-        room.securityLevel,
-        toMysqlDateTime(room.createdAt)
-      ]
+      [room.id, room.hallId, room.companyId, room.name, room.rackCount, room.securityLevel, toMysqlDateTime(room.createdAt)]
     );
     return this.findRoomById(room.id);
   }
 
   async updateRoom(id, fields, { clearAccessIfCompanyChanged = false } = {}) {
-    const conn = await this.pool.getConnection();
-    try {
-      await conn.beginTransaction();
+    await this.withTransaction(async (conn) => {
       if (clearAccessIfCompanyChanged) {
         await conn.query('DELETE FROM badge_room_access WHERE room_id = ?', [id]);
       }
@@ -540,13 +494,7 @@ export class MysqlDatabase {
         'UPDATE server_rooms SET hall_id = ?, company_id = ?, name = ?, rack_count = ?, security_level = ? WHERE id = ?',
         [fields.hallId, fields.companyId, fields.name, fields.rackCount, fields.securityLevel, id]
       );
-      await conn.commit();
-    } catch (err) {
-      await conn.rollback();
-      throw err;
-    } finally {
-      conn.release();
-    }
+    });
     return this.findRoomById(id);
   }
 
@@ -557,33 +505,18 @@ export class MysqlDatabase {
   // --- Clients ---
 
   async listClients({ companyId } = {}) {
-    const params = [];
-    let extraWhere = '';
-    if (companyId) {
-      extraWhere = 'AND u.company_id = ?';
-      params.push(companyId);
-    }
+    const params = companyId ? [companyId] : [];
+    const extraWhere = companyId ? 'AND u.company_id = ?' : '';
     const [rows] = await this.pool.query(
-      `SELECT u.*, c.name AS company_name
-       FROM users u
-       LEFT JOIN companies c ON c.id = u.company_id
-       WHERE u.role = 'client' ${extraWhere}
-       ORDER BY u.first_name ASC, u.last_name ASC`,
+      `${USER_SELECT} WHERE u.role = 'client' ${extraWhere} ORDER BY u.first_name ASC, u.last_name ASC`,
       params
     );
     return rows.map((r) => this.mapUserRow(r));
   }
 
   async findClientById(id) {
-    const [rows] = await this.pool.query(
-      `SELECT u.*, c.name AS company_name
-       FROM users u
-       LEFT JOIN companies c ON c.id = u.company_id
-       WHERE u.id = ? AND u.role = 'client'
-       LIMIT 1`,
-      [id]
-    );
-    return this.mapUserRow(rows[0]);
+    const row = await this.queryOne(`${USER_SELECT} WHERE u.id = ? AND u.role = 'client' LIMIT 1`, [id]);
+    return this.mapUserRow(row);
   }
 
   async updateClient(id, fields) {
@@ -620,19 +553,10 @@ export class MysqlDatabase {
     let accessRows = [];
     if (badgeIds.length > 0) {
       const [rows] = await this.pool.query(
-        `SELECT bra.badge_id,
-                sr.*,
-                h.name AS hall_name,
-                h.floor AS floor,
-                dc.id AS datacenter_id,
-                dc.code AS datacenter_code,
-                dc.name AS datacenter_name,
-                c.name AS company_name
+        `SELECT bra.badge_id, ${ROOM_SELECT_FIELDS}
          FROM badge_room_access bra
          JOIN server_rooms sr ON sr.id = bra.room_id
-         JOIN halls h ON h.id = sr.hall_id
-         JOIN datacenters dc ON dc.id = h.datacenter_id
-         JOIN companies c ON c.id = sr.company_id
+         ${ROOM_JOINS}
          WHERE bra.badge_id IN (${badgeIds.map(() => '?').join(',')})
          ORDER BY dc.code ASC, h.name ASC, sr.name ASC`,
         badgeIds
@@ -641,23 +565,13 @@ export class MysqlDatabase {
     }
 
     return userRows.map((u) => {
-      const badgeRow = badgeRows.find((b) => b.user_id === u.id) || null;
-      const badge = this.mapBadgeRow(badgeRow);
+      const badge = this.mapBadgeRow(badgeRows.find((b) => b.user_id === u.id) || null);
       const rooms = badge
         ? accessRows.filter((a) => a.badge_id === badge.id).map((r) => this.mapRoomRow(r))
         : [];
       return {
-        id: u.id,
-        email: u.email,
-        firstName: u.first_name,
-        lastName: u.last_name,
+        ...this.mapUserRow(u),
         fullName: `${u.first_name} ${u.last_name}`.trim(),
-        phone: u.phone,
-        role: u.role,
-        companyId: u.company_id,
-        companyName: u.company_name ?? null,
-        createdAt: toIso(u.created_at),
-        updatedAt: toIso(u.updated_at),
         badge,
         roomIds: rooms.map((r) => r.id),
         rooms
@@ -666,87 +580,61 @@ export class MysqlDatabase {
   }
 
   async listBadgeOwners({ companyId, status, badgeType, search } = {}) {
-    const params = [];
-    let extraWhere = '';
-    if (companyId) {
-      extraWhere = 'AND u.company_id = ?';
-      params.push(companyId);
-    }
-
+    const params = companyId ? [companyId] : [];
+    const extraWhere = companyId ? 'AND u.company_id = ?' : '';
     const [userRows] = await this.pool.query(
-      `SELECT u.*, c.name AS company_name
-       FROM users u
-       LEFT JOIN companies c ON c.id = u.company_id
-       WHERE u.role = 'badgeowner' ${extraWhere}
-       ORDER BY u.first_name ASC, u.last_name ASC`,
+      `${USER_SELECT} WHERE u.role = 'badgeowner' ${extraWhere} ORDER BY u.first_name ASC, u.last_name ASC`,
       params
     );
 
     let enriched = await this.buildEnrichedBadgeOwners(userRows);
-
-    if (status) {
-      enriched = enriched.filter((b) => b.badge?.effectiveStatus === status);
-    }
-    if (badgeType) {
-      enriched = enriched.filter((b) => b.badge?.badgeType === badgeType);
-    }
+    if (status) enriched = enriched.filter((b) => b.badge?.effectiveStatus === status);
+    if (badgeType) enriched = enriched.filter((b) => b.badge?.badgeType === badgeType);
     if (search) {
       const q = String(search).trim().toLowerCase();
-      enriched = enriched.filter(
-        (b) =>
-          b.fullName.toLowerCase().includes(q) ||
-          b.email.toLowerCase().includes(q) ||
-          (b.badge?.badgeCode || '').toLowerCase().includes(q) ||
-          (b.companyName || '').toLowerCase().includes(q)
+      enriched = enriched.filter((b) =>
+        [b.fullName, b.email, b.badge?.badgeCode ?? '', b.companyName ?? ''].join(' ').toLowerCase().includes(q)
       );
     }
-
     return enriched;
   }
 
   async findBadgeOwnerById(id) {
-    const [rows] = await this.pool.query(
-      `SELECT u.*, c.name AS company_name
-       FROM users u
-       LEFT JOIN companies c ON c.id = u.company_id
-       WHERE u.id = ? AND u.role = 'badgeowner'
-       LIMIT 1`,
-      [id]
-    );
-    if (!rows[0]) return null;
-    const enriched = await this.buildEnrichedBadgeOwners([rows[0]]);
+    const row = await this.queryOne(`${USER_SELECT} WHERE u.id = ? AND u.role = 'badgeowner' LIMIT 1`, [id]);
+    if (!row) return null;
+    const enriched = await this.buildEnrichedBadgeOwners([row]);
     return enriched[0] || null;
   }
 
   async findBadgeByCode(badgeCode) {
-    const [rows] = await this.pool.query(
-      'SELECT * FROM badges WHERE UPPER(badge_code) = UPPER(?) LIMIT 1',
-      [badgeCode]
+    return this.mapBadgeRow(
+      await this.queryOne('SELECT * FROM badges WHERE UPPER(badge_code) = UPPER(?) LIMIT 1', [badgeCode])
     );
-    return this.mapBadgeRow(rows[0]);
   }
 
   async generateNextBadgeCode() {
-    const year = new Date().getFullYear();
-    const prefix = `BDG-${year}-`;
-    const [rows] = await this.pool.query(
-      'SELECT badge_code FROM badges WHERE badge_code LIKE ?',
-      [`${prefix}%`]
-    );
+    const prefix = `BDG-${new Date().getFullYear()}-`;
+    const [rows] = await this.pool.query('SELECT badge_code FROM badges WHERE badge_code LIKE ?', [`${prefix}%`]);
     let maxSeq = 0;
     for (const row of rows) {
       const parsed = Number.parseInt(row.badge_code.slice(prefix.length), 10);
-      if (!Number.isNaN(parsed) && parsed > maxSeq) {
-        maxSeq = parsed;
-      }
+      if (!Number.isNaN(parsed) && parsed > maxSeq) maxSeq = parsed;
     }
     return `${prefix}${String(maxSeq + 1).padStart(4, '0')}`;
   }
 
+  async insertRoomAccess(conn, badgeId, roomIds, grantedBy, grantedAt) {
+    const mysqlTime = toMysqlDateTime(grantedAt);
+    for (const roomId of roomIds) {
+      await conn.query(
+        'INSERT INTO badge_room_access (badge_id, room_id, granted_by, granted_at) VALUES (?, ?, ?, ?)',
+        [badgeId, roomId, grantedBy, mysqlTime]
+      );
+    }
+  }
+
   async createBadgeOwner({ user, badge, roomIds, grantedBy }) {
-    const conn = await this.pool.getConnection();
-    try {
-      await conn.beginTransaction();
+    await this.withTransaction(async (conn) => {
       await conn.query(
         `INSERT INTO users (id, email, password_hash, role, first_name, last_name, phone, company_id, created_at, updated_at)
          VALUES (?, ?, ?, 'badgeowner', ?, ?, ?, ?, ?, ?)`,
@@ -780,27 +668,13 @@ export class MysqlDatabase {
           toMysqlDateTime(badge.updatedAt)
         ]
       );
-      for (const roomId of roomIds) {
-        await conn.query(
-          'INSERT INTO badge_room_access (badge_id, room_id, granted_by, granted_at) VALUES (?, ?, ?, ?)',
-          [badge.id, roomId, grantedBy, toMysqlDateTime(user.createdAt)]
-        );
-      }
-      await conn.commit();
-    } catch (err) {
-      await conn.rollback();
-      throw err;
-    } finally {
-      conn.release();
-    }
+      await this.insertRoomAccess(conn, badge.id, roomIds, grantedBy, user.createdAt);
+    });
     return this.findBadgeOwnerById(user.id);
   }
 
   async updateBadgeOwner({ userId, badgeId, userFields, badgeFields, nextRoomIds, grantedBy }) {
-    const conn = await this.pool.getConnection();
-    try {
-      await conn.beginTransaction();
-
+    await this.withTransaction(async (conn) => {
       const uUpdates = ['email = ?', 'first_name = ?', 'last_name = ?', 'phone = ?', 'company_id = ?', 'updated_at = ?'];
       const uParams = [
         userFields.email,
@@ -835,40 +709,30 @@ export class MysqlDatabase {
 
       if (nextRoomIds !== null) {
         await conn.query('DELETE FROM badge_room_access WHERE badge_id = ?', [badgeId]);
-        for (const roomId of nextRoomIds) {
-          await conn.query(
-            'INSERT INTO badge_room_access (badge_id, room_id, granted_by, granted_at) VALUES (?, ?, ?, ?)',
-            [badgeId, roomId, grantedBy, toMysqlDateTime(badgeFields.updatedAt)]
-          );
-        }
+        await this.insertRoomAccess(conn, badgeId, nextRoomIds, grantedBy, badgeFields.updatedAt);
       }
-
-      await conn.commit();
-    } catch (err) {
-      await conn.rollback();
-      throw err;
-    } finally {
-      conn.release();
-    }
+    });
     return this.findBadgeOwnerById(userId);
   }
 
   async updateBadgeStatus(userId, status) {
-    await this.pool.query(
-      'UPDATE badges SET status = ?, updated_at = ? WHERE user_id = ?',
-      [status, toMysqlDateTime(new Date()), userId]
-    );
+    await this.pool.query('UPDATE badges SET status = ?, updated_at = ? WHERE user_id = ?', [
+      status,
+      toMysqlDateTime(new Date()),
+      userId
+    ]);
     return this.findBadgeOwnerById(userId);
   }
 
   // --- Scanner & Access Logs ---
 
   async hasBadgeRoomAccess(badgeId, roomId) {
-    const [rows] = await this.pool.query(
-      'SELECT 1 FROM badge_room_access WHERE badge_id = ? AND room_id = ? LIMIT 1',
-      [badgeId, roomId]
+    return Boolean(
+      await this.queryOne('SELECT 1 FROM badge_room_access WHERE badge_id = ? AND room_id = ? LIMIT 1', [
+        badgeId,
+        roomId
+      ])
     );
-    return rows.length > 0;
   }
 
   async listAuthorizedBadgesForRoom(room) {
