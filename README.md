@@ -45,7 +45,7 @@ Pas indien nodig `DB_USER`, `DB_PASSWORD`, `DB_NAME` en de secrets (`JWT_SECRET`
 ```bash
 cd api
 npm install
-npm start
+npm run dev
 ```
 
 Bij de eerste start maakt de API automatisch het MySQL-schema aan via [`schema.sql`](api/sql/schema.sql) en vult de demodata in als er nog geen gebruikers bestaan.
@@ -61,7 +61,7 @@ Open een tweede terminal:
 ```bash
 cd app
 npm install
-npm start
+ng serve
 ```
 
 Open daarna **`http://localhost:4200`** in de browser.
