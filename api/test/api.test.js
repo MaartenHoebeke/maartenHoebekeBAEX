@@ -1,18 +1,15 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import WebSocket from 'ws';
 import { startServer } from '../src/server.js';
 import { config } from '../src/config.js';
 
-describe('Datacenter Access Badge API & WebSocket Integration', () => {
+describe('Datacenter Access Badge API & WebSocket Integration (MySQL)', () => {
   let ctx;
   let baseUrl;
   let wsUrl;
-  let tempDir;
   const tokens = {};
+  const testDbName = `${config.db.database}_test`;
 
   async function api(method, endpoint, { token, scannerKey, body } = {}) {
     const headers = {};
@@ -37,9 +34,12 @@ describe('Datacenter Access Badge API & WebSocket Integration', () => {
   }
 
   before(async () => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-badge-test-'));
-    const tempDbPath = path.join(tempDir, 'database.json');
-    ctx = await startServer({ port: 0, dbPath: tempDbPath });
+    ctx = await startServer({
+      port: 0,
+      dbConfig: { ...config.db, database: testDbName }
+    });
+    await ctx.db.resetToSeed();
+
     baseUrl = `http://127.0.0.1:${ctx.port}`;
     wsUrl = `ws://127.0.0.1:${ctx.port}/ws`;
 
@@ -55,9 +55,7 @@ describe('Datacenter Access Badge API & WebSocket Integration', () => {
     if (ctx) {
       ctx.realtime.closeAll();
       await new Promise((resolve) => ctx.server.close(resolve));
-    }
-    if (tempDir) {
-      fs.rmSync(tempDir, { recursive: true, force: true });
+      await ctx.db.close();
     }
   });
 
@@ -97,11 +95,9 @@ describe('Datacenter Access Badge API & WebSocket Integration', () => {
     assert.equal(ownList.status, 200);
     assert.ok(ownList.data.every((b) => b.companyId === 'comp-cloudnova'));
 
-    // Client cannot inspect FinSecure badgeowner
     const crossRead = await api('GET', '/api/badgeowners/usr-bo-lisa', { token: tokens.clientCn });
     assert.equal(crossRead.status, 403);
 
-    // Client cannot assign FinSecure room to CloudNova badgeowner
     const crossRoomAssign = await api('POST', '/api/badgeowners', {
       token: tokens.clientCn,
       body: {
@@ -115,7 +111,6 @@ describe('Datacenter Access Badge API & WebSocket Integration', () => {
     });
     assert.equal(crossRoomAssign.status, 400);
 
-    // Temporary badge validation: missing validUntil -> 400
     const badTemp = await api('POST', '/api/badgeowners', {
       token: tokens.clientCn,
       body: {
@@ -129,7 +124,6 @@ describe('Datacenter Access Badge API & WebSocket Integration', () => {
     });
     assert.equal(badTemp.status, 400);
 
-    // Valid temporary badgeowner created by Client -> 201
     const validUntil = new Date(Date.now() + 7 * 86400000).toISOString();
     const createdTemp = await api('POST', '/api/badgeowners', {
       token: tokens.clientCn,
@@ -175,7 +169,6 @@ describe('Datacenter Access Badge API & WebSocket Integration', () => {
   });
 
   it('verifies entry point scanner decisions and authorized badge feed', async () => {
-    // Jan has access to room-cn-bru-a1 -> GRANTED
     const granted = await api('POST', '/api/scanner/verify', {
       scannerKey: config.scannerApiKey,
       body: { badgeCode: 'BDG-2026-0001', roomId: 'room-cn-bru-a1' }
@@ -184,7 +177,6 @@ describe('Datacenter Access Badge API & WebSocket Integration', () => {
     assert.equal(granted.data.granted, true);
     assert.equal(granted.data.reason, 'GRANTED');
 
-    // Jan does NOT have access to employer room-cn-ant-c1 -> NO_ROOM_ACCESS
     const noRoom = await api('POST', '/api/scanner/verify', {
       scannerKey: config.scannerApiKey,
       body: { badgeCode: 'BDG-2026-0001', roomId: 'room-cn-ant-c1' }
@@ -193,7 +185,6 @@ describe('Datacenter Access Badge API & WebSocket Integration', () => {
     assert.equal(noRoom.data.granted, false);
     assert.equal(noRoom.data.reason, 'NO_ROOM_ACCESS');
 
-    // Tom's temporary badge is expired -> BADGE_EXPIRED
     const expired = await api('POST', '/api/scanner/verify', {
       scannerKey: config.scannerApiKey,
       body: { badgeCode: 'BDG-2026-0003', roomId: 'room-cn-bru-a1' }
@@ -202,7 +193,6 @@ describe('Datacenter Access Badge API & WebSocket Integration', () => {
     assert.equal(expired.data.granted, false);
     assert.equal(expired.data.reason, 'BADGE_EXPIRED');
 
-    // Koen's badge is suspended -> BADGE_SUSPENDED
     const suspended = await api('POST', '/api/scanner/verify', {
       scannerKey: config.scannerApiKey,
       body: { badgeCode: 'BDG-2026-0005', roomId: 'room-fs-ant-d1' }
@@ -211,7 +201,6 @@ describe('Datacenter Access Badge API & WebSocket Integration', () => {
     assert.equal(suspended.data.granted, false);
     assert.equal(suspended.data.reason, 'BADGE_SUSPENDED');
 
-    // Authorized badges feed for room-cn-bru-a1 includes Jan, excludes expired Tom
     const feed = await api('GET', '/api/scanner/rooms/room-cn-bru-a1/authorized-badges', {
       scannerKey: config.scannerApiKey
     });
@@ -222,7 +211,6 @@ describe('Datacenter Access Badge API & WebSocket Integration', () => {
   });
 
   it('supports Superadmin and NOC Admin workflows while restricting NOC from Superadmin infrastructure', async () => {
-    // NOC Admin creates a second client for FinSecure
     const newClient = await api('POST', '/api/clients', {
       token: tokens.noc,
       body: {
@@ -235,14 +223,12 @@ describe('Datacenter Access Badge API & WebSocket Integration', () => {
     });
     assert.equal(newClient.status, 201);
 
-    // NOC Admin cannot create a company
     const nocCompany = await api('POST', '/api/companies', {
       token: tokens.noc,
       body: { name: 'Forbidden NV', contactEmail: 'x@y.be' }
     });
     assert.equal(nocCompany.status, 403);
 
-    // Superadmin creates and deletes a company
     const saCompany = await api('POST', '/api/companies', {
       token: tokens.superadmin,
       body: { name: 'EdgeCompute BV', vatNumber: 'BE0999.111.222', contactEmail: 'noc@edge.be' }
@@ -255,15 +241,28 @@ describe('Datacenter Access Badge API & WebSocket Integration', () => {
     assert.equal(saDelete.status, 200);
   });
 
-  it('broadcasts realtime WebSocket events when badgeowner status changes', async () => {
-    const ws = new WebSocket(`${wsUrl}?token=${encodeURIComponent(tokens.superadmin)}`);
-    const receivedEvents = [];
+  it('rejects JWT tokens in WebSocket URLs and authenticates via message payload', async () => {
+    // Passing token in URL must be rejected with close code 4002
+    const rejectedWs = new WebSocket(`${wsUrl}?token=${encodeURIComponent(tokens.superadmin)}`);
+    const closeCode = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('WS close timeout')), 4000);
+      rejectedWs.on('close', (code) => {
+        clearTimeout(timer);
+        resolve(code);
+      });
+      rejectedWs.on('error', reject);
+    });
+    assert.equal(closeCode, 4002);
 
+    // Clean URL + first-message authentication
+    const ws = new WebSocket(wsUrl);
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('WS connect timeout')), 4000);
+      ws.on('open', () => {
+        ws.send(JSON.stringify({ type: 'auth', token: tokens.superadmin }));
+      });
       ws.on('message', (raw) => {
         const msg = JSON.parse(raw.toString());
-        receivedEvents.push(msg);
         if (msg.topic === 'system' && msg.action === 'connected') {
           clearTimeout(timer);
           resolve();
@@ -293,7 +292,6 @@ describe('Datacenter Access Badge API & WebSocket Integration', () => {
     assert.equal(wsEvent.topic, 'badgeowners');
     assert.equal(wsEvent.action, 'status_changed');
 
-    // Restore active status
     await api('PATCH', '/api/badgeowners/usr-bo-jan/status', {
       token: tokens.superadmin,
       body: { status: 'active' }
