@@ -1,0 +1,61 @@
+<div class="login-page">
+  <div class="login-card">
+    <div class="login-brand">
+      <div class="brand-mark">DC</div>
+      <div>
+        <h1>DC Access Portal</h1>
+        <p>Datacenter Toegangsbadge Beheer</p>
+      </div>
+    </div>
+
+    @if (error(); as errMsg) {
+      <div class="alert alert-error">{{ errMsg }}</div>
+    }
+
+    <form (submit)="submit($event)" class="login-form">
+      <div class="field">
+        <label for="email">E-mailadres</label>
+        <input
+          id="email"
+          type="email"
+          [value]="email()"
+          (input)="email.set($any($event.target).value)"
+          placeholder="naam@datacenter.be"
+          required
+        />
+      </div>
+
+      <div class="field">
+        <label for="password">Wachtwoord</label>
+        <input
+          id="password"
+          type="password"
+          [value]="password()"
+          (input)="password.set($any($event.target).value)"
+          placeholder="••••••••"
+          required
+        />
+      </div>
+
+      <button type="submit" class="btn btn-primary submit-btn" [disabled]="loading()">
+        {{ loading() ? 'Aanmelden...' : 'Aanmelden' }}
+      </button>
+    </form>
+
+    <div class="demo-section">
+      <div class="demo-title">Snel invullen (Demo-accounts)</div>
+      <div class="demo-chips">
+        @for (acc of demoAccounts; track acc.email) {
+          <button type="button" class="demo-chip" (click)="fillDemo(acc)">
+            <strong>{{ acc.label }}</strong>
+            <span>{{ acc.role }}</span>
+          </button>
+        }
+      </div>
+    </div>
+
+    <div class="security-note">
+      JWT-token wordt uitsluitend opgeslagen in <span class="mono">sessionStorage</span> (per tabblad) en live gesynchroniseerd via WebSockets.
+    </div>
+  </div>
+</div>
