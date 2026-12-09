@@ -85,7 +85,7 @@ export function createUsersRouter(db, authMiddleware, broadcastChange = () => {}
       broadcastChange('clients', 'deleted', { userId: existing.id, companyId: existing.companyId });
     }
 
-    return res.status(200).json({ message: 'Gebruiker verwijderd.', id: existing.id });
+    return res.status(204).send();
   });
 
   return router;

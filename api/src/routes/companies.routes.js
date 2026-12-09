@@ -84,7 +84,7 @@ export function createCompaniesRouter(db, authMiddleware, broadcastChange = () =
     await db.deleteCompany(existing.id);
     broadcastChange('companies', 'deleted', { companyId: existing.id });
 
-    return res.status(200).json({ message: 'Company verwijderd.', id: existing.id });
+    return res.status(204).send();
   });
 
   return router;

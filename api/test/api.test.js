@@ -238,7 +238,7 @@ describe('Datacenter Access Badge API & WebSocket Integration (MySQL)', () => {
     const saDelete = await api('DELETE', `/api/companies/${saCompany.data.id}`, {
       token: tokens.superadmin
     });
-    assert.equal(saDelete.status, 200);
+    assert.equal(saDelete.status, 204);
   });
 
   it('rejects JWT tokens in WebSocket URLs and authenticates via message payload', async () => {

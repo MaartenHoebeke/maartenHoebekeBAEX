@@ -58,7 +58,7 @@ export function createInfrastructureRouter(db, authMiddleware, broadcastChange =
     await db.deleteDatacenter(existing.id);
     broadcastChange('infrastructure', 'deleted', { datacenterId: existing.id });
 
-    return res.status(200).json({ message: 'Datacenter verwijderd.', id: existing.id });
+    return res.status(204).send();
   });
 
   // POST /api/halls -> Superadmin only
@@ -107,7 +107,7 @@ export function createInfrastructureRouter(db, authMiddleware, broadcastChange =
     await db.deleteHall(existing.id);
     broadcastChange('infrastructure', 'deleted', { hallId: existing.id });
 
-    return res.status(200).json({ message: 'Zaal verwijderd.', id: existing.id });
+    return res.status(204).send();
   });
 
   // GET /api/rooms -> Flat enriched list of server rooms (filtered for Client/Badgeowner)
@@ -215,7 +215,7 @@ export function createInfrastructureRouter(db, authMiddleware, broadcastChange =
     broadcastChange('infrastructure', 'deleted', { roomId: existing.id, companyId: existing.companyId });
     broadcastChange('badgeowners', 'updated', { companyId: existing.companyId });
 
-    return res.status(200).json({ message: 'Serverruimte verwijderd.', id: existing.id });
+    return res.status(204).send();
   });
 
   return router;
