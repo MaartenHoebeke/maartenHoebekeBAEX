@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
+import { normalizeText, validatePersonFields } from '../utils/validation.js';
 
 export function createClientsRouter(db, authMiddleware, broadcastChange = () => {}) {
   const router = Router();
@@ -21,18 +22,12 @@ export function createClientsRouter(db, authMiddleware, broadcastChange = () => 
 
   // POST /api/clients -> Superadmin & NOC Admin create a client linked to a company
   router.post('/', authenticate, requireRoles('superadmin', 'noc_admin'), async (req, res) => {
-    const email = String(req.body?.email || '').trim().toLowerCase();
-    const password = String(req.body?.password || '');
-    const firstName = String(req.body?.firstName || '').trim();
-    const lastName = String(req.body?.lastName || '').trim();
-    const phone = String(req.body?.phone || '').trim();
-    const companyId = String(req.body?.companyId || '').trim();
-
-    if (!email || !email.includes('@') || !password || password.length < 6 || !firstName || !lastName) {
-      return res.status(400).json({
-        error: 'Geldig e-mailadres, wachtwoord (min. 6 tekens), voornaam en achternaam zijn verplicht.'
-      });
+    const personCheck = validatePersonFields(req.body, {}, { passwordRequired: true });
+    if (personCheck.error) {
+      return res.status(400).json({ error: personCheck.error });
     }
+    const { email, password, firstName, lastName, phone } = personCheck.data;
+    const companyId = normalizeText(req.body?.companyId);
 
     if (!companyId || !(await db.findCompanyById(companyId))) {
       return res.status(400).json({ error: 'Elke client moet deel uitmaken van een geldige company.' });
@@ -67,28 +62,19 @@ export function createClientsRouter(db, authMiddleware, broadcastChange = () => 
       return res.status(404).json({ error: 'Client niet gevonden.' });
     }
 
-    const email =
-      req.body?.email !== undefined ? String(req.body.email).trim().toLowerCase() : existing.email;
-    const firstName =
-      req.body?.firstName !== undefined ? String(req.body.firstName).trim() : existing.firstName;
-    const lastName =
-      req.body?.lastName !== undefined ? String(req.body.lastName).trim() : existing.lastName;
-    const phone = req.body?.phone !== undefined ? String(req.body.phone).trim() : existing.phone;
-    const companyId =
-      req.body?.companyId !== undefined ? String(req.body.companyId).trim() : existing.companyId;
-    const newPassword = req.body?.password !== undefined ? String(req.body.password) : '';
-
-    if (!email || !email.includes('@') || !firstName || !lastName) {
-      return res.status(400).json({ error: 'Voornaam, achternaam en geldig e-mailadres zijn verplicht.' });
+    const personCheck = validatePersonFields(req.body, existing, { passwordRequired: false });
+    if (personCheck.error) {
+      return res.status(400).json({ error: personCheck.error });
     }
+    const { email, firstName, lastName, phone, password: newPassword } = personCheck.data;
+    const companyId =
+      req.body?.companyId !== undefined ? normalizeText(req.body.companyId) : existing.companyId;
+
     if (!companyId || !(await db.findCompanyById(companyId))) {
       return res.status(400).json({ error: 'Geldige company is verplicht.' });
     }
     if (await db.isEmailTaken(email, existing.id)) {
       return res.status(409).json({ error: 'Dit e-mailadres is al in gebruik.' });
-    }
-    if (newPassword && newPassword.length < 6) {
-      return res.status(400).json({ error: 'Nieuw wachtwoord moet minstens 6 tekens lang zijn.' });
     }
 
     const updated = await db.updateClient(existing.id, {

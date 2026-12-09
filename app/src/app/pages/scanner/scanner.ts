@@ -1,5 +1,6 @@
 import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { BadgeOwner } from '../../models/badge-owner';
 import {
   AccessLog,
@@ -12,7 +13,7 @@ import { Realtime } from '../../services/realtime';
 
 @Component({
   selector: 'app-scanner',
-  imports: [DatePipe],
+  imports: [DatePipe, FormsModule],
   templateUrl: './scanner.html',
   styleUrl: './scanner.css'
 })
@@ -32,11 +33,8 @@ export class Scanner {
   readonly pageError = signal<string | null>(null);
 
   constructor() {
-    effect(() => {
-      this.realtime.eventTick();
-      untracked(() => {
-        void this.loadData();
-      });
+    this.realtime.watch(['scans', 'badgeowners', 'infrastructure'], () => {
+      void this.loadData();
     });
 
     effect(() => {
@@ -85,8 +83,7 @@ export class Scanner {
     }
   }
 
-  async simulateScan(event: Event): Promise<void> {
-    event.preventDefault();
+  async simulateScan(): Promise<void> {
     this.pageError.set(null);
     this.scanning.set(true);
 

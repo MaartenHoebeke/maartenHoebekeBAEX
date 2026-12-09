@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
+import { normalizeText, validatePersonFields } from '../utils/validation.js';
 
 const STAFF_OR_CLIENT_ROLES = ['superadmin', 'noc_admin', 'security', 'client'];
 
@@ -17,19 +18,13 @@ export function createUsersRouter(db, authMiddleware, broadcastChange = () => {}
 
   // POST /api/users -> Superadmin creates staff (superadmin, noc_admin, security) or client accounts
   router.post('/', authenticate, requireRoles('superadmin'), async (req, res) => {
-    const email = String(req.body?.email || '').trim().toLowerCase();
-    const password = String(req.body?.password || '');
-    const role = String(req.body?.role || '').trim();
-    const firstName = String(req.body?.firstName || '').trim();
-    const lastName = String(req.body?.lastName || '').trim();
-    const phone = String(req.body?.phone || '').trim();
-    const companyId = req.body?.companyId ? String(req.body.companyId).trim() : null;
-
-    if (!email || !email.includes('@') || !password || password.length < 6 || !firstName || !lastName) {
-      return res.status(400).json({
-        error: 'Geldig e-mailadres, wachtwoord (min. 6 tekens), voornaam en achternaam zijn verplicht.'
-      });
+    const personCheck = validatePersonFields(req.body, {}, { passwordRequired: true });
+    if (personCheck.error) {
+      return res.status(400).json({ error: personCheck.error });
     }
+    const { email, password, firstName, lastName, phone } = personCheck.data;
+    const role = normalizeText(req.body?.role);
+    const companyId = req.body?.companyId ? normalizeText(req.body.companyId) : null;
 
     if (!STAFF_OR_CLIENT_ROLES.includes(role)) {
       return res.status(400).json({

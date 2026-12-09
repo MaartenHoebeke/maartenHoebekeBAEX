@@ -30,14 +30,16 @@
       type="search"
       style="max-width: 280px"
       placeholder="Zoek naam, e-mail of company..."
-      [value]="searchQuery()"
-      (input)="searchQuery.set($any($event.target).value)"
+      [ngModel]="searchQuery()"
+      (ngModelChange)="searchQuery.set($event)"
+      [ngModelOptions]="{ standalone: true }"
     />
 
     <select
       style="max-width: 220px"
-      [value]="companyFilter()"
-      (change)="companyFilter.set($any($event.target).value)"
+      [ngModel]="companyFilter()"
+      (ngModelChange)="companyFilter.set($event)"
+      [ngModelOptions]="{ standalone: true }"
     >
       <option value="">Alle companies</option>
       @for (c of companies(); track c.id) {
@@ -101,13 +103,14 @@
         <div class="alert alert-error">{{ mErr }}</div>
       }
 
-      <form (submit)="saveClient($event)" class="form-grid">
+      <form (ngSubmit)="saveClient()" class="form-grid">
         <div class="field">
           <label>Voornaam *</label>
           <input
+            name="firstName"
             type="text"
-            [value]="formFirstName()"
-            (input)="formFirstName.set($any($event.target).value)"
+            [ngModel]="form().firstName"
+            (ngModelChange)="patchForm({ firstName: $event })"
             required
           />
         </div>
@@ -115,9 +118,10 @@
         <div class="field">
           <label>Achternaam *</label>
           <input
+            name="lastName"
             type="text"
-            [value]="formLastName()"
-            (input)="formLastName.set($any($event.target).value)"
+            [ngModel]="form().lastName"
+            (ngModelChange)="patchForm({ lastName: $event })"
             required
           />
         </div>
@@ -125,9 +129,10 @@
         <div class="field">
           <label>E-mailadres *</label>
           <input
+            name="email"
             type="email"
-            [value]="formEmail()"
-            (input)="formEmail.set($any($event.target).value)"
+            [ngModel]="form().email"
+            (ngModelChange)="patchForm({ email: $event })"
             required
           />
         </div>
@@ -135,17 +140,19 @@
         <div class="field">
           <label>Telefoonnummer</label>
           <input
+            name="phone"
             type="text"
-            [value]="formPhone()"
-            (input)="formPhone.set($any($event.target).value)"
+            [ngModel]="form().phone"
+            (ngModelChange)="patchForm({ phone: $event })"
           />
         </div>
 
         <div class="field">
           <label>Company *</label>
           <select
-            [value]="formCompanyId()"
-            (change)="formCompanyId.set($any($event.target).value)"
+            name="companyId"
+            [ngModel]="form().companyId"
+            (ngModelChange)="patchForm({ companyId: $event })"
             required
           >
             @for (c of companies(); track c.id) {
@@ -157,9 +164,10 @@
         <div class="field">
           <label>Wachtwoord {{ editingId() ? '(leeg laten = behouden)' : '*' }}</label>
           <input
+            name="password"
             type="password"
-            [value]="formPassword()"
-            (input)="formPassword.set($any($event.target).value)"
+            [ngModel]="form().password"
+            (ngModelChange)="patchForm({ password: $event })"
             [required]="!editingId()"
             placeholder="Min. 6 tekens"
           />

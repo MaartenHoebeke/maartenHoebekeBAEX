@@ -12,14 +12,15 @@
       <div class="alert alert-error">{{ errMsg }}</div>
     }
 
-    <form (submit)="submit($event)" class="login-form">
+    <form (ngSubmit)="submit()" class="login-form">
       <div class="field">
         <label for="email">E-mailadres</label>
         <input
           id="email"
+          name="email"
           type="email"
-          [value]="email()"
-          (input)="email.set($any($event.target).value)"
+          [ngModel]="credentials().email"
+          (ngModelChange)="patchCredentials({ email: $event })"
           placeholder="naam@datacenter.be"
           required
         />
@@ -29,9 +30,10 @@
         <label for="password">Wachtwoord</label>
         <input
           id="password"
+          name="password"
           type="password"
-          [value]="password()"
-          (input)="password.set($any($event.target).value)"
+          [ngModel]="credentials().password"
+          (ngModelChange)="patchCredentials({ password: $event })"
           placeholder="••••••••"
           required
         />

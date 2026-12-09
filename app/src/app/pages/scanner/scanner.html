@@ -18,12 +18,13 @@
       <span class="pill pill-neutral mono">POST /api/scanner/verify</span>
     </div>
 
-    <form (submit)="simulateScan($event)" class="form-grid">
+    <form (ngSubmit)="simulateScan()" class="form-grid">
       <div class="field field-full">
         <label>Serverruimte (Entry Point) *</label>
         <select
-          [value]="selectedRoomId()"
-          (change)="selectedRoomId.set($any($event.target).value)"
+          name="selectedRoomId"
+          [ngModel]="selectedRoomId()"
+          (ngModelChange)="selectedRoomId.set($event)"
           required
         >
           @for (room of rooms(); track room.id) {
@@ -37,8 +38,9 @@
       <div class="field">
         <label>Kies bekende badge (optioneel)</label>
         <select
-          [value]="badgeCodeInput()"
-          (change)="badgeCodeInput.set($any($event.target).value)"
+          name="knownBadge"
+          [ngModel]="badgeCodeInput()"
+          (ngModelChange)="badgeCodeInput.set($event)"
         >
           @for (owner of badgeOwners(); track owner.id) {
             @if (owner.badge) {
@@ -53,10 +55,11 @@
       <div class="field">
         <label>Of voer badgeCode in *</label>
         <input
+          name="badgeCodeInput"
           type="text"
           class="mono"
-          [value]="badgeCodeInput()"
-          (input)="badgeCodeInput.set($any($event.target).value)"
+          [ngModel]="badgeCodeInput()"
+          (ngModelChange)="badgeCodeInput.set($event)"
           placeholder="BDG-2026-0001"
           required
         />

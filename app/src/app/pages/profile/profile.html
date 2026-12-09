@@ -25,13 +25,14 @@
       <div class="alert alert-success">{{ okMsg }}</div>
     }
 
-    <form (submit)="saveProfile($event)" class="form-grid">
+    <form (ngSubmit)="saveProfile()" class="form-grid">
       <div class="field">
         <label>Voornaam *</label>
         <input
+          name="firstName"
           type="text"
-          [value]="firstName()"
-          (input)="firstName.set($any($event.target).value)"
+          [ngModel]="form().firstName"
+          (ngModelChange)="patchForm({ firstName: $event })"
           required
         />
       </div>
@@ -39,9 +40,10 @@
       <div class="field">
         <label>Achternaam *</label>
         <input
+          name="lastName"
           type="text"
-          [value]="lastName()"
-          (input)="lastName.set($any($event.target).value)"
+          [ngModel]="form().lastName"
+          (ngModelChange)="patchForm({ lastName: $event })"
           required
         />
       </div>
@@ -49,9 +51,10 @@
       <div class="field">
         <label>E-mailadres *</label>
         <input
+          name="email"
           type="email"
-          [value]="email()"
-          (input)="email.set($any($event.target).value)"
+          [ngModel]="form().email"
+          (ngModelChange)="patchForm({ email: $event })"
           required
         />
       </div>
@@ -59,18 +62,20 @@
       <div class="field">
         <label>Telefoonnummer</label>
         <input
+          name="phone"
           type="text"
-          [value]="phone()"
-          (input)="phone.set($any($event.target).value)"
+          [ngModel]="form().phone"
+          (ngModelChange)="patchForm({ phone: $event })"
         />
       </div>
 
       <div class="field field-full">
         <label>Nieuw wachtwoord (optioneel, min. 6 tekens)</label>
         <input
+          name="password"
           type="password"
-          [value]="password()"
-          (input)="password.set($any($event.target).value)"
+          [ngModel]="form().password"
+          (ngModelChange)="patchForm({ password: $event })"
           placeholder="Laat leeg om huidige wachtwoord te behouden"
         />
       </div>

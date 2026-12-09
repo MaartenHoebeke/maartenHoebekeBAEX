@@ -1,15 +1,33 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { Company } from '../../models/company';
 import { User } from '../../models/user';
 import { Api } from '../../services/api';
 import { Realtime } from '../../services/realtime';
 
+interface ClientForm {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  password: string;
+  companyId: string;
+}
+
+const EMPTY_FORM: ClientForm = {
+  firstName: '',
+  lastName: '',
+  email: '',
+  phone: '',
+  password: '',
+  companyId: ''
+};
+
 @Component({
   selector: 'app-clients',
-  imports: [DatePipe],
-  templateUrl: './clients.html',
-  styleUrl: './clients.css'
+  imports: [DatePipe, FormsModule],
+  templateUrl: './clients.html'
 })
 export class Clients {
   private readonly api = inject(Api);
@@ -27,13 +45,7 @@ export class Clients {
   readonly editingId = signal<string | null>(null);
   readonly saving = signal<boolean>(false);
   readonly modalError = signal<string | null>(null);
-
-  readonly formFirstName = signal<string>('');
-  readonly formLastName = signal<string>('');
-  readonly formEmail = signal<string>('');
-  readonly formPhone = signal<string>('');
-  readonly formPassword = signal<string>('');
-  readonly formCompanyId = signal<string>('');
+  readonly form = signal<ClientForm>(EMPTY_FORM);
 
   readonly filteredClients = computed(() => {
     const q = this.searchQuery().trim().toLowerCase();
@@ -56,12 +68,13 @@ export class Clients {
   );
 
   constructor() {
-    effect(() => {
-      this.realtime.eventTick();
-      untracked(() => {
-        void this.loadData();
-      });
+    this.realtime.watch(['clients', 'companies'], () => {
+      void this.loadData();
     });
+  }
+
+  patchForm(patch: Partial<ClientForm>): void {
+    this.form.update((f) => ({ ...f, ...patch }));
   }
 
   async loadData(): Promise<void> {
@@ -83,24 +96,21 @@ export class Clients {
   openCreateModal(): void {
     this.editingId.set(null);
     this.modalError.set(null);
-    this.formFirstName.set('');
-    this.formLastName.set('');
-    this.formEmail.set('');
-    this.formPhone.set('');
-    this.formPassword.set('');
-    this.formCompanyId.set(this.companies()[0]?.id ?? '');
+    this.form.set({ ...EMPTY_FORM, companyId: this.companies()[0]?.id ?? '' });
     this.modalOpen.set(true);
   }
 
   openEditModal(client: User): void {
     this.editingId.set(client.id);
     this.modalError.set(null);
-    this.formFirstName.set(client.firstName);
-    this.formLastName.set(client.lastName);
-    this.formEmail.set(client.email);
-    this.formPhone.set(client.phone || '');
-    this.formPassword.set('');
-    this.formCompanyId.set(client.companyId ?? '');
+    this.form.set({
+      firstName: client.firstName,
+      lastName: client.lastName,
+      email: client.email,
+      phone: client.phone || '',
+      password: '',
+      companyId: client.companyId ?? ''
+    });
     this.modalOpen.set(true);
   }
 
@@ -109,21 +119,15 @@ export class Clients {
     this.modalError.set(null);
   }
 
-  async saveClient(event: Event): Promise<void> {
-    event.preventDefault();
+  async saveClient(): Promise<void> {
     this.modalError.set(null);
     this.saving.set(true);
 
     try {
-      const payload: Record<string, unknown> = {
-        firstName: this.formFirstName(),
-        lastName: this.formLastName(),
-        email: this.formEmail(),
-        phone: this.formPhone(),
-        companyId: this.formCompanyId()
-      };
-      if (this.formPassword().trim()) {
-        payload['password'] = this.formPassword().trim();
+      const { firstName, lastName, email, phone, password, companyId } = this.form();
+      const payload: Record<string, unknown> = { firstName, lastName, email, phone, companyId };
+      if (password.trim()) {
+        payload['password'] = password.trim();
       }
 
       const editing = this.editingId();

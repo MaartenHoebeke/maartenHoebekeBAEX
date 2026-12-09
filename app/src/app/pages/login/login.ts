@@ -1,4 +1,5 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Auth } from '../../services/auth';
 
@@ -19,6 +20,7 @@ const DEMO_ACCOUNTS: DemoAccount[] = [
 
 @Component({
   selector: 'app-login',
+  imports: [FormsModule],
   templateUrl: './login.html',
   styleUrl: './login.css'
 })
@@ -26,8 +28,7 @@ export class Login implements OnInit {
   private readonly auth = inject(Auth);
   private readonly router = inject(Router);
 
-  readonly email = signal('');
-  readonly password = signal('');
+  readonly credentials = signal({ email: '', password: '' });
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
   readonly demoAccounts = DEMO_ACCOUNTS;
@@ -39,19 +40,22 @@ export class Login implements OnInit {
     }
   }
 
+  patchCredentials(patch: Partial<{ email: string; password: string }>): void {
+    this.credentials.update((c) => ({ ...c, ...patch }));
+  }
+
   fillDemo(account: DemoAccount): void {
-    this.email.set(account.email);
-    this.password.set(account.password);
+    this.credentials.set({ email: account.email, password: account.password });
     this.error.set(null);
   }
 
-  async submit(event: Event): Promise<void> {
-    event.preventDefault();
+  async submit(): Promise<void> {
     this.error.set(null);
     this.loading.set(true);
 
     try {
-      const user = await this.auth.login(this.email(), this.password());
+      const { email, password } = this.credentials();
+      const user = await this.auth.login(email, password);
       await this.router.navigateByUrl(this.auth.getDefaultRouteForRole(user.role));
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : 'Inloggen mislukt.');

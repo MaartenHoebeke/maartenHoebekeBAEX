@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { BadgeOwner } from '../../models/badge-owner';
@@ -49,12 +49,8 @@ export class Dashboard {
   );
 
   constructor() {
-    // React to live WebSocket ticks without any hard page refresh.
-    effect(() => {
-      this.realtime.eventTick();
-      untracked(() => {
-        void this.loadDashboard();
-      });
+    this.realtime.watch(['badgeowners', 'companies', 'infrastructure', 'scans'], () => {
+      void this.loadDashboard();
     });
   }
 

@@ -1,5 +1,6 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { Badge } from '../../models/badge';
 import { AccessLog } from '../../models/scanner';
 import { ServerRoom } from '../../models/server-room';
@@ -7,6 +8,14 @@ import { User } from '../../models/user';
 import { Api } from '../../services/api';
 import { Auth } from '../../services/auth';
 import { Realtime } from '../../services/realtime';
+
+interface ProfileForm {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  password: string;
+}
 
 interface ProfileResponse {
   user: User;
@@ -16,7 +25,7 @@ interface ProfileResponse {
 
 @Component({
   selector: 'app-profile',
-  imports: [DatePipe],
+  imports: [DatePipe, FormsModule],
   templateUrl: './profile.html',
   styleUrl: './profile.css'
 })
@@ -25,11 +34,13 @@ export class Profile {
   readonly auth = inject(Auth);
   readonly realtime = inject(Realtime);
 
-  readonly firstName = signal('');
-  readonly lastName = signal('');
-  readonly email = signal('');
-  readonly phone = signal('');
-  readonly password = signal('');
+  readonly form = signal<ProfileForm>({
+    firstName: '',
+    lastName: '',
+    email: '',
+    phone: '',
+    password: ''
+  });
 
   readonly saving = signal(false);
   readonly error = signal<string | null>(null);
@@ -43,23 +54,26 @@ export class Profile {
       const user = this.auth.currentUser();
       if (user) {
         untracked(() => {
-          this.firstName.set(user.firstName);
-          this.lastName.set(user.lastName);
-          this.email.set(user.email);
-          this.phone.set(user.phone || '');
+          this.form.set({
+            firstName: user.firstName,
+            lastName: user.lastName,
+            email: user.email,
+            phone: user.phone || '',
+            password: ''
+          });
         });
       }
     });
 
-    effect(() => {
-      this.realtime.eventTick();
-      const role = this.auth.role();
-      if (role === 'badgeowner') {
-        untracked(() => {
-          void this.loadPersonalLogs();
-        });
+    this.realtime.watch(['scans', 'badgeowners'], () => {
+      if (this.auth.role() === 'badgeowner') {
+        void this.loadPersonalLogs();
       }
     });
+  }
+
+  patchForm(patch: Partial<ProfileForm>): void {
+    this.form.update((f) => ({ ...f, ...patch }));
   }
 
   async loadPersonalLogs(): Promise<void> {
@@ -71,26 +85,21 @@ export class Profile {
     }
   }
 
-  async saveProfile(event: Event): Promise<void> {
-    event.preventDefault();
+  async saveProfile(): Promise<void> {
     this.error.set(null);
     this.success.set(null);
     this.saving.set(true);
 
     try {
-      const payload: Record<string, unknown> = {
-        firstName: this.firstName(),
-        lastName: this.lastName(),
-        email: this.email(),
-        phone: this.phone()
-      };
-      if (this.password().trim()) {
-        payload['password'] = this.password().trim();
+      const { firstName, lastName, email, phone, password } = this.form();
+      const payload: Record<string, unknown> = { firstName, lastName, email, phone };
+      if (password.trim()) {
+        payload['password'] = password.trim();
       }
 
       const updated = await this.api.put<ProfileResponse>('/profile', payload);
       this.auth.applyAuthPayload(updated);
-      this.password.set('');
+      this.patchForm({ password: '' });
       this.success.set('Persoonlijke gegevens bijgewerkt.');
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : 'Opslaan mislukt.');

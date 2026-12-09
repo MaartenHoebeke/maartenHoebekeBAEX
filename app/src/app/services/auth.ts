@@ -16,7 +16,6 @@ interface AuthResponse {
 
 /**
  * Signal-driven authentication service storing JWT solely in sessionStorage.
- * No RxJS observables or subjects are used anywhere.
  */
 @Injectable({ providedIn: 'root' })
 export class Auth {
