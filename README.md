@@ -107,29 +107,29 @@ Alle beveiligde routes verwachten `Authorization: Bearer <JWT>` in de request he
 | `GET` | `/api/companies` | `-` | `200`, `401` | Superadmin, NOC Admin, Security (alles); Client, Badgeowner (eigen company) |
 | `POST` | `/api/companies` | `{ name, vatNumber?, contactEmail }` | `201`, `400`, `401`, `403`, `409` | Superadmin |
 | `PUT` | `/api/companies/:id` | `{ name?, vatNumber?, contactEmail? }` | `200`, `400`, `401`, `403`, `404`, `409` | Superadmin |
-| `DELETE` | `/api/companies/:id` | `-` | `200`, `401`, `403`, `404`, `409` | Superadmin |
+| `DELETE` | `/api/companies/:id` | `-` | `204`, `401`, `403`, `404`, `409` | Superadmin |
 | `GET` | `/api/infrastructure` | `-` | `200`, `401` | Superadmin, NOC Admin, Security (alles); Client, Badgeowner (eigen ruimtes) |
 | `POST` | `/api/datacenters` | `{ code, name, location }` | `201`, `400`, `401`, `403`, `409` | Superadmin |
-| `DELETE` | `/api/datacenters/:id` | `-` | `200`, `401`, `403`, `404`, `409` | Superadmin |
+| `DELETE` | `/api/datacenters/:id` | `-` | `204`, `401`, `403`, `404`, `409` | Superadmin |
 | `POST` | `/api/halls` | `{ datacenterId, name, floor }` | `201`, `400`, `401`, `403`, `404`, `409` | Superadmin |
-| `DELETE` | `/api/halls/:id` | `-` | `200`, `401`, `403`, `404`, `409` | Superadmin |
+| `DELETE` | `/api/halls/:id` | `-` | `204`, `401`, `403`, `404`, `409` | Superadmin |
 | `GET` | `/api/rooms` | Query: `?companyId=` | `200`, `401` | Superadmin, NOC Admin, Security (alles); Client, Badgeowner (eigen company) |
 | `POST` | `/api/rooms` | `{ hallId, companyId, name, rackCount?, securityLevel? }` | `201`, `400`, `401`, `403`, `404` | Superadmin |
 | `PUT` | `/api/rooms/:id` | `{ hallId?, companyId?, name?, rackCount?, securityLevel? }` | `200`, `400`, `401`, `403`, `404` | Superadmin |
-| `DELETE` | `/api/rooms/:id` | `-` | `200`, `401`, `403`, `404` | Superadmin |
+| `DELETE` | `/api/rooms/:id` | `-` | `204`, `401`, `403`, `404` | Superadmin |
 | `GET` | `/api/users` | Query: `?role=` | `200`, `401`, `403` | Superadmin |
 | `POST` | `/api/users` | `{ email, password, role, firstName, lastName, phone?, companyId? }` | `201`, `400`, `401`, `403`, `409` | Superadmin |
-| `DELETE` | `/api/users/:id` | `-` | `200`, `400`, `401`, `403`, `404` | Superadmin |
+| `DELETE` | `/api/users/:id` | `-` | `204`, `400`, `401`, `403`, `404` | Superadmin |
 | `GET` | `/api/clients` | Query: `?companyId=` | `200`, `401`, `403` | Superadmin, NOC Admin, Client (eigen company) |
 | `POST` | `/api/clients` | `{ email, password, firstName, lastName, phone?, companyId }` | `201`, `400`, `401`, `403`, `409` | Superadmin, NOC Admin |
 | `PUT` | `/api/clients/:id` | `{ email?, password?, firstName?, lastName?, phone?, companyId? }` | `200`, `400`, `401`, `403`, `404`, `409` | Superadmin, NOC Admin |
-| `DELETE` | `/api/clients/:id` | `-` | `200`, `401`, `403`, `404` | Superadmin, NOC Admin |
+| `DELETE` | `/api/clients/:id` | `-` | `204`, `401`, `403`, `404` | Superadmin, NOC Admin |
 | `GET` | `/api/badgeowners` | Query: `?companyId=&status=&badgeType=&search=` | `200`, `401`, `403` | Superadmin, NOC Admin, Security (alles); Client (eigen company) |
 | `GET` | `/api/badgeowners/:id` | `-` | `200`, `401`, `403`, `404` | Superadmin, NOC Admin, Security, Client (eigen company), Badgeowner (eigen ID) |
 | `POST` | `/api/badgeowners` | `{ email, password, firstName, lastName, phone?, companyId?, badgeType, status?, validFrom?, validUntil?, notes?, badgeCode?, roomIds? }` | `201`, `400`, `401`, `403`, `409` | Superadmin, NOC Admin, Client |
 | `PUT` | `/api/badgeowners/:id` | `{ email?, password?, firstName?, lastName?, phone?, companyId?, badgeType?, status?, validFrom?, validUntil?, notes?, roomIds? }` | `200`, `400`, `401`, `403`, `404`, `409` | Superadmin, NOC Admin, Client |
 | `PATCH` | `/api/badgeowners/:id/status` | `{ status }` (`active` \| `suspended` \| `revoked`) | `200`, `400`, `401`, `403`, `404` | Superadmin, NOC Admin, Client |
-| `DELETE` | `/api/badgeowners/:id` | `-` | `200`, `401`, `403`, `404` | Superadmin, NOC Admin, Client |
+| `DELETE` | `/api/badgeowners/:id` | `-` | `204`, `401`, `403`, `404` | Superadmin, NOC Admin, Client |
 | `POST` | `/api/scanner/verify` | `{ badgeCode, roomId }` | `200`, `400`, `401`, `403` | Scanner (`X-Scanner-Key`) of Superadmin, NOC Admin, Security |
 | `GET` | `/api/scanner/rooms/:roomId/authorized-badges` | `-` | `200`, `401`, `403`, `404` | Scanner (`X-Scanner-Key`) of Superadmin, NOC Admin, Security |
 | `GET` | `/api/scanner/logs` | Query: `?limit=` | `200`, `401` | Alle rollen (gefilterd op company of eigen badge) |

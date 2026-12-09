@@ -40,7 +40,7 @@ export class Api {
       body: body !== undefined ? JSON.stringify(body) : undefined
     });
 
-    const data = await response.json().catch(() => null);
+    const data = response.status === 204 ? null : await response.json().catch(() => null);
 
     if (!response.ok) {
       if (response.status === 401 && path !== '/auth/login' && this.unauthorizedHandler) {
