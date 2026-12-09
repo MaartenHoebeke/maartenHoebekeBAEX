@@ -1,0 +1,333 @@
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Datacenters, Zalen &amp; Serverruimtes</h1>
+    <p class="page-subtitle">
+      Overzicht van alle serverruimtes verspreid over zalen en datacenters.
+      @if (!isSuperadmin()) {
+        (Enkel Superadmin kan infrastructuur en companies wijzigen.)
+      }
+    </p>
+  </div>
+
+  @if (isSuperadmin()) {
+    <div class="btn-row">
+      <button
+        type="button"
+        class="btn"
+        [class.btn-primary]="activeTab() === 'infra'"
+        [class.btn-secondary]="activeTab() !== 'infra'"
+        (click)="activeTab.set('infra')"
+      >
+        Infrastructuur
+      </button>
+      <button
+        type="button"
+        class="btn"
+        [class.btn-primary]="activeTab() === 'companies'"
+        [class.btn-secondary]="activeTab() !== 'companies'"
+        (click)="activeTab.set('companies')"
+      >
+        Companies ({{ companies().length }})
+      </button>
+      <button
+        type="button"
+        class="btn"
+        [class.btn-primary]="activeTab() === 'staff'"
+        [class.btn-secondary]="activeTab() !== 'staff'"
+        (click)="activeTab.set('staff')"
+      >
+        God Mode Gebruikers ({{ users().length }})
+      </button>
+    </div>
+  }
+</div>
+
+@if (pageError(); as errMsg) {
+  <div class="alert alert-error">{{ errMsg }}</div>
+}
+@if (actionSuccess(); as okMsg) {
+  <div class="alert alert-success">{{ okMsg }}</div>
+}
+
+@if (activeTab() === 'infra') {
+  @if (isSuperadmin()) {
+    <div class="admin-forms-grid">
+      <form class="card" (submit)="createDatacenter($event)">
+        <h3 class="card-title" style="margin-bottom: 12px">Nieuw Datacenter</h3>
+        <div class="form-grid">
+          <div class="field">
+            <label>Code *</label>
+            <input type="text" placeholder="DC-GNT-03" [value]="dcCode()" (input)="dcCode.set($any($event.target).value)" required />
+          </div>
+          <div class="field">
+            <label>Naam *</label>
+            <input type="text" placeholder="Gent Tech Hub" [value]="dcName()" (input)="dcName.set($any($event.target).value)" required />
+          </div>
+          <div class="field field-full">
+            <label>Locatie *</label>
+            <input type="text" placeholder="Gent, België" [value]="dcLocation()" (input)="dcLocation.set($any($event.target).value)" required />
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm" style="margin-top: 12px">+ Datacenter</button>
+      </form>
+
+      <form class="card" (submit)="createHall($event)">
+        <h3 class="card-title" style="margin-bottom: 12px">Nieuwe Zaal</h3>
+        <div class="form-grid">
+          <div class="field">
+            <label>Datacenter *</label>
+            <select [value]="hallDatacenterId()" (change)="hallDatacenterId.set($any($event.target).value)">
+              @for (dc of infrastructure(); track dc.id) {
+                <option [value]="dc.id">{{ dc.code }} — {{ dc.name }}</option>
+              }
+            </select>
+          </div>
+          <div class="field">
+            <label>Zaalnaam *</label>
+            <input type="text" placeholder="Zaal E" [value]="hallName()" (input)="hallName.set($any($event.target).value)" required />
+          </div>
+          <div class="field field-full">
+            <label>Verdieping *</label>
+            <input type="text" placeholder="Verdieping 1" [value]="hallFloor()" (input)="hallFloor.set($any($event.target).value)" required />
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm" style="margin-top: 12px">+ Zaal</button>
+      </form>
+
+      <form class="card" (submit)="createRoom($event)">
+        <h3 class="card-title" style="margin-bottom: 12px">Nieuwe Serverruimte</h3>
+        <div class="form-grid">
+          <div class="field">
+            <label>Zaal *</label>
+            <select [value]="roomHallId()" (change)="roomHallId.set($any($event.target).value)">
+              @for (h of allHalls(); track h.id) {
+                <option [value]="h.id">{{ h.datacenterCode }} • {{ h.name }}</option>
+              }
+            </select>
+          </div>
+          <div class="field">
+            <label>Company *</label>
+            <select [value]="roomCompanyId()" (change)="roomCompanyId.set($any($event.target).value)">
+              @for (c of companies(); track c.id) {
+                <option [value]="c.id">{{ c.name }}</option>
+              }
+            </select>
+          </div>
+          <div class="field">
+            <label>Ruimtenaam *</label>
+            <input type="text" placeholder="Pod E1" [value]="roomName()" (input)="roomName.set($any($event.target).value)" required />
+          </div>
+          <div class="field">
+            <label>Racks &amp; Security</label>
+            <div style="display: flex; gap: 6px">
+              <input type="number" min="1" [value]="roomRackCount()" (input)="roomRackCount.set(+$any($event.target).value)" />
+              <select [value]="roomSecurityLevel()" (change)="roomSecurityLevel.set($any($event.target).value)">
+                <option value="standard">standard</option>
+                <option value="high">high</option>
+                <option value="critical">critical</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm" style="margin-top: 12px">+ Serverruimte</button>
+      </form>
+    </div>
+  }
+
+  @if (loading()) {
+    <div class="card empty-state">Infrastructuur laden...</div>
+  } @else {
+    @for (dc of infrastructure(); track dc.id) {
+      <section class="card dc-card">
+        <div class="card-header">
+          <div>
+            <span class="pill pill-blue mono">{{ dc.code }}</span>
+            <h2 class="card-title" style="display: inline-block; margin-left: 8px">{{ dc.name }}</h2>
+            <span class="muted" style="margin-left: 8px">{{ dc.location }}</span>
+          </div>
+          @if (isSuperadmin()) {
+            <button type="button" class="btn btn-danger btn-sm" (click)="deleteDatacenter(dc.id)">
+              Verwijder DC
+            </button>
+          }
+        </div>
+
+        <div class="halls-grid">
+          @for (hall of dc.halls ?? []; track hall.id) {
+            <div class="hall-box">
+              <div class="hall-header">
+                <div>
+                  <strong>{{ hall.name }}</strong>
+                  <span class="muted" style="margin-left: 6px; font-size: 0.8rem">{{ hall.floor }}</span>
+                </div>
+                @if (isSuperadmin()) {
+                  <button type="button" class="btn btn-danger btn-sm" (click)="deleteHall(hall.id)">
+                    Verwijder
+                  </button>
+                }
+              </div>
+
+              @if ((hall.rooms ?? []).length === 0) {
+                <div class="muted" style="font-size: 0.84rem; padding: 8px 0">
+                  Geen serverruimtes zichtbaar in deze zaal.
+                </div>
+              } @else {
+                <div class="rooms-list">
+                  @for (room of hall.rooms ?? []; track room.id) {
+                    <div class="room-item">
+                      <div>
+                        <div><strong>{{ room.name }}</strong></div>
+                        <div class="muted" style="font-size: 0.78rem">
+                          {{ room.companyName }} • {{ room.rackCount }} racks
+                        </div>
+                      </div>
+                      <div class="btn-row">
+                        <span class="pill" [class]="'pill pill-' + room.securityLevel">{{ room.securityLevel }}</span>
+                        @if (isSuperadmin()) {
+                          <button type="button" class="btn btn-danger btn-sm" (click)="deleteRoom(room.id)">
+                            ×
+                          </button>
+                        }
+                      </div>
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          }
+        </div>
+      </section>
+    }
+  }
+}
+
+@if (activeTab() === 'companies' && isSuperadmin()) {
+  <div class="card">
+    <h2 class="card-title" style="margin-bottom: 12px">Nieuwe Company aanmaken</h2>
+    <form class="form-grid" (submit)="createCompany($event)">
+      <div class="field">
+        <label>Bedrijfsnaam *</label>
+        <input type="text" [value]="compName()" (input)="compName.set($any($event.target).value)" required />
+      </div>
+      <div class="field">
+        <label>BTW-nummer</label>
+        <input type="text" placeholder="BE0..." [value]="compVat()" (input)="compVat.set($any($event.target).value)" />
+      </div>
+      <div class="field">
+        <label>Contact e-mail *</label>
+        <input type="email" [value]="compEmail()" (input)="compEmail.set($any($event.target).value)" required />
+      </div>
+      <div class="field" style="justify-content: flex-end">
+        <button type="submit" class="btn btn-primary">+ Company opslaan</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Company</th>
+            <th>BTW</th>
+            <th>Contact</th>
+            <th>Ruimtes</th>
+            <th>Clients</th>
+            <th>Badgeowners</th>
+            <th>Actie</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (c of companies(); track c.id) {
+            <tr>
+              <td><strong>{{ c.name }}</strong></td>
+              <td class="mono muted">{{ c.vatNumber || '-' }}</td>
+              <td>{{ c.contactEmail }}</td>
+              <td>{{ c.roomCount ?? 0 }}</td>
+              <td>{{ c.clientCount ?? 0 }}</td>
+              <td>{{ c.badgeOwnerCount ?? 0 }}</td>
+              <td>
+                <button type="button" class="btn btn-danger btn-sm" (click)="deleteCompany(c.id)">Verwijder</button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+}
+
+@if (activeTab() === 'staff' && isSuperadmin()) {
+  <div class="card">
+    <h2 class="card-title" style="margin-bottom: 12px">Nieuwe Staff-gebruiker aanmaken</h2>
+    <form class="form-grid" (submit)="createStaff($event)">
+      <div class="field">
+        <label>Voornaam *</label>
+        <input type="text" [value]="staffFirstName()" (input)="staffFirstName.set($any($event.target).value)" required />
+      </div>
+      <div class="field">
+        <label>Achternaam *</label>
+        <input type="text" [value]="staffLastName()" (input)="staffLastName.set($any($event.target).value)" required />
+      </div>
+      <div class="field">
+        <label>E-mail *</label>
+        <input type="email" [value]="staffEmail()" (input)="staffEmail.set($any($event.target).value)" required />
+      </div>
+      <div class="field">
+        <label>Telefoon</label>
+        <input type="text" [value]="staffPhone()" (input)="staffPhone.set($any($event.target).value)" />
+      </div>
+      <div class="field">
+        <label>Rol *</label>
+        <select [value]="staffRole()" (change)="staffRole.set($any($event.target).value)">
+          <option value="superadmin">Superadmin</option>
+          <option value="noc_admin">NOC Admin</option>
+          <option value="security">Security</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Wachtwoord *</label>
+        <input type="password" [value]="staffPassword()" (input)="staffPassword.set($any($event.target).value)" required />
+      </div>
+      <div class="field field-full">
+        <button type="submit" class="btn btn-primary">+ Gebruiker aanmaken</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Naam</th>
+            <th>E-mail</th>
+            <th>Rol</th>
+            <th>Company</th>
+            <th>Actie</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (u of users(); track u.id) {
+            <tr>
+              <td><strong>{{ u.firstName }} {{ u.lastName }}</strong></td>
+              <td>{{ u.email }}</td>
+              <td><span class="pill pill-blue">{{ u.role }}</span></td>
+              <td>{{ u.companyName || '-' }}</td>
+              <td>
+                <button
+                  type="button"
+                  class="btn btn-danger btn-sm"
+                  [disabled]="u.id === auth.currentUser()?.id"
+                  (click)="deleteUser(u)"
+                >
+                  Verwijder
+                </button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+}
