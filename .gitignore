@@ -1,9 +1,12 @@
 # Dependencies
 node_modules/
 
-# Runtime database file (auto-seeded on first API start)
-api/data/database.json
-api/data/*.tmp.json
+# Environment variables & secrets (never commit)
+.env
+**/.env
+.env.*
+!.env.example
+!**/.env.example
 
 # Angular build & cache artifacts
 app/.angular/
