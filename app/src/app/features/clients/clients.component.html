@@ -1,0 +1,177 @@
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Clients Beheer</h1>
+    <p class="page-subtitle">
+      NOC Admins en Superadmins beheren client-accounts. Elke client hoort bij een company (meerdere clients per company mogelijk).
+    </p>
+  </div>
+  <button type="button" class="btn btn-primary" (click)="openCreateModal()">
+    + Nieuwe client
+  </button>
+</div>
+
+@if (pageError(); as errMsg) {
+  <div class="alert alert-error">{{ errMsg }}</div>
+}
+
+<div class="kpi-grid">
+  @for (item of companyCounts(); track item.company.id) {
+    <div class="kpi-card">
+      <div class="kpi-label">{{ item.company.name }}</div>
+      <div class="kpi-value">{{ item.count }}</div>
+      <div class="kpi-meta">Gekoppelde client-beheerders</div>
+    </div>
+  }
+</div>
+
+<div class="card">
+  <div class="toolbar">
+    <input
+      type="search"
+      style="max-width: 280px"
+      placeholder="Zoek naam, e-mail of company..."
+      [value]="searchQuery()"
+      (input)="searchQuery.set($any($event.target).value)"
+    />
+
+    <select
+      style="max-width: 220px"
+      [value]="companyFilter()"
+      (change)="companyFilter.set($any($event.target).value)"
+    >
+      <option value="">Alle companies</option>
+      @for (c of companies(); track c.id) {
+        <option [value]="c.id">{{ c.name }}</option>
+      }
+    </select>
+  </div>
+
+  @if (loading()) {
+    <div class="empty-state">Clients laden...</div>
+  } @else if (filteredClients().length === 0) {
+    <div class="empty-state">Geen clients gevonden.</div>
+  } @else {
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Naam</th>
+            <th>E-mailadres</th>
+            <th>Telefoon</th>
+            <th>Company</th>
+            <th>Aangemaakt</th>
+            <th>Acties</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (client of filteredClients(); track client.id) {
+            <tr>
+              <td><strong>{{ client.firstName }} {{ client.lastName }}</strong></td>
+              <td>{{ client.email }}</td>
+              <td class="muted">{{ client.phone || '-' }}</td>
+              <td><span class="pill pill-blue">{{ client.companyName || '-' }}</span></td>
+              <td class="muted">{{ client.createdAt | date: 'dd/MM/yyyy' }}</td>
+              <td>
+                <div class="btn-row">
+                  <button type="button" class="btn btn-secondary btn-sm" (click)="openEditModal(client)">
+                    Bewerk
+                  </button>
+                  <button type="button" class="btn btn-danger btn-sm" (click)="deleteClient(client)">
+                    Verwijder
+                  </button>
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</div>
+
+@if (modalOpen()) {
+  <div class="modal-backdrop" (click)="closeModal()">
+    <div class="modal-card" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h2 class="card-title">{{ editingId() ? 'Client bewerken' : 'Nieuwe client aanmaken' }}</h2>
+        <button type="button" class="btn btn-secondary btn-sm" (click)="closeModal()">Sluiten</button>
+      </div>
+
+      @if (modalError(); as mErr) {
+        <div class="alert alert-error">{{ mErr }}</div>
+      }
+
+      <form (submit)="saveClient($event)" class="form-grid">
+        <div class="field">
+          <label>Voornaam *</label>
+          <input
+            type="text"
+            [value]="formFirstName()"
+            (input)="formFirstName.set($any($event.target).value)"
+            required
+          />
+        </div>
+
+        <div class="field">
+          <label>Achternaam *</label>
+          <input
+            type="text"
+            [value]="formLastName()"
+            (input)="formLastName.set($any($event.target).value)"
+            required
+          />
+        </div>
+
+        <div class="field">
+          <label>E-mailadres *</label>
+          <input
+            type="email"
+            [value]="formEmail()"
+            (input)="formEmail.set($any($event.target).value)"
+            required
+          />
+        </div>
+
+        <div class="field">
+          <label>Telefoonnummer</label>
+          <input
+            type="text"
+            [value]="formPhone()"
+            (input)="formPhone.set($any($event.target).value)"
+          />
+        </div>
+
+        <div class="field">
+          <label>Company *</label>
+          <select
+            [value]="formCompanyId()"
+            (change)="formCompanyId.set($any($event.target).value)"
+            required
+          >
+            @for (c of companies(); track c.id) {
+              <option [value]="c.id">{{ c.name }}</option>
+            }
+          </select>
+        </div>
+
+        <div class="field">
+          <label>Wachtwoord {{ editingId() ? '(leeg laten = behouden)' : '*' }}</label>
+          <input
+            type="password"
+            [value]="formPassword()"
+            (input)="formPassword.set($any($event.target).value)"
+            [required]="!editingId()"
+            placeholder="Min. 6 tekens"
+          />
+        </div>
+
+        <div class="field-full modal-footer">
+          <button type="button" class="btn btn-secondary" (click)="closeModal()">Annuleren</button>
+          <button type="submit" class="btn btn-primary" [disabled]="saving()">
+            {{ saving() ? 'Opslaan...' : 'Opslaan' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+}
