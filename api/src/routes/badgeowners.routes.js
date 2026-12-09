@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
+import { normalizeText, validatePersonFields } from '../utils/validation.js';
 
 const VALID_BADGE_TYPES = ['permanent', 'temporary'];
 const VALID_BADGE_STATUSES = ['active', 'suspended', 'revoked'];
@@ -105,18 +106,19 @@ export function createBadgeOwnersRouter(db, authMiddleware, broadcastChange = ()
 
   // POST /api/badgeowners -> Superadmin, NOC Admin, and Client (creates permanent or temporary badgeowners)
   router.post('/', authenticate, requireRoles('superadmin', 'noc_admin', 'client'), async (req, res) => {
-    const email = String(req.body?.email || '').trim().toLowerCase();
-    const password = String(req.body?.password || '');
-    const firstName = String(req.body?.firstName || '').trim();
-    const lastName = String(req.body?.lastName || '').trim();
-    const phone = String(req.body?.phone || '').trim();
-    const badgeType = String(req.body?.badgeType || 'permanent').trim();
-    const status = String(req.body?.status || 'active').trim();
-    const notes = String(req.body?.notes || '').trim();
-    const requestedCode = req.body?.badgeCode ? String(req.body.badgeCode).trim().toUpperCase() : '';
+    const personCheck = validatePersonFields(req.body, {}, { passwordRequired: true });
+    if (personCheck.error) {
+      return res.status(400).json({ error: personCheck.error });
+    }
+    const { email, password, firstName, lastName, phone } = personCheck.data;
+
+    const badgeType = normalizeText(req.body?.badgeType || 'permanent');
+    const status = normalizeText(req.body?.status || 'active');
+    const notes = normalizeText(req.body?.notes);
+    const requestedCode = req.body?.badgeCode ? normalizeText(req.body.badgeCode).toUpperCase() : '';
     const roomIdsInput = req.body?.roomIds ?? [];
 
-    let companyId = req.body?.companyId ? String(req.body.companyId).trim() : '';
+    let companyId = req.body?.companyId ? normalizeText(req.body.companyId) : '';
     if (req.user.role === 'client') {
       if (companyId && companyId !== req.user.companyId) {
         return res.status(403).json({
@@ -124,12 +126,6 @@ export function createBadgeOwnersRouter(db, authMiddleware, broadcastChange = ()
         });
       }
       companyId = req.user.companyId;
-    }
-
-    if (!email || !email.includes('@') || !password || password.length < 6 || !firstName || !lastName) {
-      return res.status(400).json({
-        error: 'Geldig e-mailadres, wachtwoord (min. 6 tekens), voornaam en achternaam zijn verplicht.'
-      });
     }
 
     if (!companyId || !(await db.findCompanyById(companyId))) {
@@ -228,31 +224,22 @@ export function createBadgeOwnersRouter(db, authMiddleware, broadcastChange = ()
       companyId = requestedCompany;
     }
 
-    const email =
-      req.body?.email !== undefined ? String(req.body.email).trim().toLowerCase() : existing.email;
-    const firstName =
-      req.body?.firstName !== undefined ? String(req.body.firstName).trim() : existing.firstName;
-    const lastName =
-      req.body?.lastName !== undefined ? String(req.body.lastName).trim() : existing.lastName;
-    const phone = req.body?.phone !== undefined ? String(req.body.phone).trim() : existing.phone;
-    const newPassword = req.body?.password !== undefined ? String(req.body.password) : '';
-
-    if (!email || !email.includes('@') || !firstName || !lastName) {
-      return res.status(400).json({ error: 'Voornaam, achternaam en geldig e-mailadres zijn verplicht.' });
+    const personCheck = validatePersonFields(req.body, existing, { passwordRequired: false });
+    if (personCheck.error) {
+      return res.status(400).json({ error: personCheck.error });
     }
+    const { email, firstName, lastName, phone, password: newPassword } = personCheck.data;
+
     if (await db.isEmailTaken(email, existing.id)) {
       return res.status(409).json({ error: 'Dit e-mailadres is al in gebruik.' });
     }
-    if (newPassword && newPassword.length < 6) {
-      return res.status(400).json({ error: 'Nieuw wachtwoord moet minstens 6 tekens lang zijn.' });
-    }
 
     const badgeType =
-      req.body?.badgeType !== undefined ? String(req.body.badgeType).trim() : badge.badgeType;
+      req.body?.badgeType !== undefined ? normalizeText(req.body.badgeType) : badge.badgeType;
     const status =
-      req.body?.status !== undefined ? String(req.body.status).trim() : badge.status;
+      req.body?.status !== undefined ? normalizeText(req.body.status) : badge.status;
     const notes =
-      req.body?.notes !== undefined ? String(req.body.notes).trim() : badge.notes;
+      req.body?.notes !== undefined ? normalizeText(req.body.notes) : badge.notes;
 
     if (!VALID_BADGE_STATUSES.includes(status)) {
       return res.status(400).json({ error: 'Ongeldige badgestatus.' });

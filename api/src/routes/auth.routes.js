@@ -2,6 +2,7 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
+import { validatePersonFields } from '../utils/validation.js';
 
 export function createAuthRouter(db, authMiddleware) {
   const router = Router();
@@ -81,25 +82,14 @@ export function createProfileRouter(db, authMiddleware, broadcastChange = () => 
       });
     }
 
-    const firstName =
-      req.body?.firstName !== undefined ? String(req.body.firstName).trim() : user.firstName;
-    const lastName =
-      req.body?.lastName !== undefined ? String(req.body.lastName).trim() : user.lastName;
-    const phone = req.body?.phone !== undefined ? String(req.body.phone).trim() : user.phone;
-    const email =
-      req.body?.email !== undefined ? String(req.body.email).trim().toLowerCase() : user.email;
-    const newPassword = req.body?.password !== undefined ? String(req.body.password) : '';
-
-    if (!firstName || !lastName || !email || !email.includes('@')) {
-      return res.status(400).json({ error: 'Voornaam, achternaam en geldig e-mailadres zijn verplicht.' });
+    const personCheck = validatePersonFields(req.body, user, { passwordRequired: false });
+    if (personCheck.error) {
+      return res.status(400).json({ error: personCheck.error });
     }
+    const { firstName, lastName, email, phone, password: newPassword } = personCheck.data;
 
     if (await db.isEmailTaken(email, user.id)) {
       return res.status(409).json({ error: 'Dit e-mailadres is al in gebruik.' });
-    }
-
-    if (newPassword && newPassword.length < 6) {
-      return res.status(400).json({ error: 'Nieuw wachtwoord moet minstens 6 tekens lang zijn.' });
     }
 
     const updatedUser = await db.updateUserProfile(user.id, {
