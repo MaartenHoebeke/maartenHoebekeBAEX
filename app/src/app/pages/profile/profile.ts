@@ -51,13 +51,9 @@ export class Profile {
       }
     });
 
-    effect(() => {
-      this.realtime.eventTick();
-      const role = this.auth.role();
-      if (role === 'badgeowner') {
-        untracked(() => {
-          void this.loadPersonalLogs();
-        });
+    this.realtime.watch(['scans', 'badgeowners'], () => {
+      if (this.auth.role() === 'badgeowner') {
+        void this.loadPersonalLogs();
       }
     });
   }

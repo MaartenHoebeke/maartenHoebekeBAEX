@@ -32,11 +32,8 @@ export class Scanner {
   readonly pageError = signal<string | null>(null);
 
   constructor() {
-    effect(() => {
-      this.realtime.eventTick();
-      untracked(() => {
-        void this.loadData();
-      });
+    this.realtime.watch(['scans', 'badgeowners', 'infrastructure'], () => {
+      void this.loadData();
     });
 
     effect(() => {

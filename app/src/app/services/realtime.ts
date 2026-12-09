@@ -1,4 +1,4 @@
-import { Injectable, effect, inject, signal } from '@angular/core';
+import { Injectable, effect, inject, signal, untracked } from '@angular/core';
 import { RealtimeEvent } from '../models/realtime-event';
 import { Auth } from './auth';
 
@@ -145,6 +145,22 @@ export class Realtime {
       scans: 'Nieuwe badge-scan geregistreerd'
     };
     return labels[event.topic] ?? 'Live update ontvangen';
+  }
+
+  /**
+   * Runs `callback` on initial mount and re-runs it whenever a WebSocket event
+   * arrives whose topic matches `topics` (avoiding redundant reloads for unrelated topics).
+   */
+  watch(topics: RealtimeEvent['topic'][], callback: () => void): void {
+    let initialized = false;
+    effect(() => {
+      this.eventTick();
+      const event = untracked(() => this.lastEvent());
+      if (!initialized || (event && topics.includes(event.topic))) {
+        initialized = true;
+        untracked(callback);
+      }
+    });
   }
 
   disconnect(): void {

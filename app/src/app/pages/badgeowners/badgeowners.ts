@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { BadgeStatus, BadgeType } from '../../models/badge';
 import { BadgeOwner } from '../../models/badge-owner';
@@ -93,11 +93,8 @@ export class Badgeowners {
   });
 
   constructor() {
-    effect(() => {
-      this.realtime.eventTick();
-      untracked(() => {
-        void this.loadData();
-      });
+    this.realtime.watch(['badgeowners', 'companies', 'infrastructure'], () => {
+      void this.loadData();
     });
   }
 

@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { Company } from '../../models/company';
 import { Datacenter } from '../../models/datacenter';
 import { SecurityLevel } from '../../models/server-room';
@@ -63,11 +63,8 @@ export class Infrastructure {
   );
 
   constructor() {
-    effect(() => {
-      this.realtime.eventTick();
-      untracked(() => {
-        void this.loadData();
-      });
+    this.realtime.watch(['infrastructure', 'companies', 'users'], () => {
+      void this.loadData();
     });
   }
 

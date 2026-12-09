@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { Company } from '../../models/company';
 import { User } from '../../models/user';
@@ -8,8 +8,7 @@ import { Realtime } from '../../services/realtime';
 @Component({
   selector: 'app-clients',
   imports: [DatePipe],
-  templateUrl: './clients.html',
-  styleUrl: './clients.css'
+  templateUrl: './clients.html'
 })
 export class Clients {
   private readonly api = inject(Api);
@@ -56,11 +55,8 @@ export class Clients {
   );
 
   constructor() {
-    effect(() => {
-      this.realtime.eventTick();
-      untracked(() => {
-        void this.loadData();
-      });
+    this.realtime.watch(['clients', 'companies'], () => {
+      void this.loadData();
     });
   }
 
