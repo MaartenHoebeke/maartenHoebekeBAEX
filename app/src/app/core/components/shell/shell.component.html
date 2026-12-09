@@ -1,0 +1,74 @@
+<div class="shell-layout">
+  <aside class="sidebar" [class.open]="mobileMenuOpen()">
+    <div class="brand">
+      <div class="brand-mark">DC</div>
+      <div>
+        <div class="brand-title">DC Access</div>
+        <div class="brand-sub">Badge Management</div>
+      </div>
+    </div>
+
+    <nav class="nav-list">
+      @for (item of visibleNavItems(); track item.route) {
+        <a
+          class="nav-item"
+          [routerLink]="item.route"
+          routerLinkActive="active"
+          (click)="closeMobileMenu()"
+        >
+          <span class="nav-dot"></span>
+          <span>{{ item.label }}</span>
+        </a>
+      }
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="ws-status" [class.online]="realtime.connected()">
+        <span class="ws-dot"></span>
+        <span>{{ realtime.connected() ? 'Live WebSocket actief' : 'Herverbinden...' }}</span>
+      </div>
+      <div class="session-note">Sessie bewaard in sessionStorage</div>
+    </div>
+  </aside>
+
+  @if (mobileMenuOpen()) {
+    <div class="mobile-overlay" (click)="closeMobileMenu()"></div>
+  }
+
+  <div class="main-column">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button type="button" class="menu-toggle btn btn-secondary btn-sm" (click)="toggleMobileMenu()">
+          Menu
+        </button>
+        @if (realtime.toastMessage(); as toast) {
+          <div class="live-toast">
+            <span class="ws-dot online"></span>
+            {{ toast }}
+          </div>
+        }
+      </div>
+
+      @if (auth.currentUser(); as user) {
+        <div class="user-bar">
+          <div class="user-meta">
+            <div class="user-name">{{ user.firstName }} {{ user.lastName }}</div>
+            <div class="user-badges">
+              <span class="pill pill-blue">{{ roleLabel() }}</span>
+              @if (user.companyName) {
+                <span class="pill pill-neutral">{{ user.companyName }}</span>
+              }
+            </div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" (click)="logout()">
+            Uitloggen
+          </button>
+        </div>
+      }
+    </header>
+
+    <main class="content-area">
+      <router-outlet />
+    </main>
+  </div>
+</div>
