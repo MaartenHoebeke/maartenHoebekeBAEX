@@ -122,9 +122,10 @@ Alle beveiligde routes verwachten `Authorization: Bearer <JWT>` in de request he
 
 ## Architecturale Notities
 
-- **Zero RxJS:** Alle API-calls in `app/src/` lopen via de native `fetch()` API in [`ApiService`](app/src/app/core/services/api.service.ts). Reactieve UI-updates gebeuren uitsluitend met Angular Signals (`signal`, `computed`, `effect`).
-- **Session Storage voor JWT:** [`AuthService`](app/src/app/core/services/auth.service.ts) bewaart de JWT enkel in `sessionStorage` (`dc_access_token`). Zo kan je verschillende rollen naast elkaar in aparte browsertabbladen testen zonder elkaar te overschrijven.
-- **Realtime updates zonder harde refresh:** Zodra een badgeowner, client, serverruimte of scan verandert, stuurt de backend een WebSocket-event via `/ws`. [`RealtimeService`](app/src/app/core/services/realtime.service.ts) verhoogt de `eventTick`-signal, waardoor actieve componenten via `effect()` stil de relevante data opnieuw ophalen.
+- **Zero RxJS:** Alle API-calls in `app/src/` lopen via de native `fetch()` API in [`Api`](app/src/app/services/api.ts). Reactieve UI-updates gebeuren uitsluitend met Angular Signals (`signal`, `computed`, `effect`).
+- **Dev Proxy:** [`proxy.conf.json`](app/src/proxy.conf.json) proxiet `/api` en `/ws` (WebSockets) transparant door naar `http://localhost:3000`.
+- **Session Storage voor JWT:** [`Auth`](app/src/app/services/auth.ts) bewaart de JWT enkel in `sessionStorage` (`dc_access_token`). Zo kan je verschillende rollen naast elkaar in aparte browsertabbladen testen zonder elkaar te overschrijven.
+- **Realtime updates zonder harde refresh:** Zodra een badgeowner, client, serverruimte of scan verandert, stuurt de backend een WebSocket-event via `/ws`. [`Realtime`](app/src/app/services/realtime.ts) verhoogt de `eventTick`-signal, waardoor actieve componenten via `effect()` stil de relevante data opnieuw ophalen.
 - **Bedrijfsregels afgedwongen in backend én UI:**
   - Elke client hoort bij een company (meerdere clients per company, zie `client@cloudnova.be` en `client2@cloudnova.be`).
   - Serverruimtes per company zijn verdeeld over meerdere zalen en datacenters (`DC-BRU-01` en `DC-ANT-02`).
