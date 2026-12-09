@@ -1,0 +1,14 @@
+# Dependencies
+node_modules/
+
+# Runtime database file (auto-seeded on first API start)
+api/data/database.json
+api/data/*.tmp.json
+
+# Angular build & cache artifacts
+app/.angular/
+app/dist/
+
+# OS & editor junk
+.DS_Store
+*.log
