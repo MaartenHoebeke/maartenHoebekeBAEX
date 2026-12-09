@@ -52,31 +52,31 @@
 @if (activeTab() === 'infra') {
   @if (isSuperadmin()) {
     <div class="admin-forms-grid">
-      <form class="card" (submit)="createDatacenter($event)">
+      <form class="card" (ngSubmit)="createDatacenter()">
         <h3 class="card-title" style="margin-bottom: 12px">Nieuw Datacenter</h3>
         <div class="form-grid">
           <div class="field">
             <label>Code *</label>
-            <input type="text" placeholder="DC-GNT-03" [value]="dcCode()" (input)="dcCode.set($any($event.target).value)" required />
+            <input name="dcCode" type="text" placeholder="DC-GNT-03" [ngModel]="dcForm().code" (ngModelChange)="patch(dcForm, { code: $event })" required />
           </div>
           <div class="field">
             <label>Naam *</label>
-            <input type="text" placeholder="Gent Tech Hub" [value]="dcName()" (input)="dcName.set($any($event.target).value)" required />
+            <input name="dcName" type="text" placeholder="Gent Tech Hub" [ngModel]="dcForm().name" (ngModelChange)="patch(dcForm, { name: $event })" required />
           </div>
           <div class="field field-full">
             <label>Locatie *</label>
-            <input type="text" placeholder="Gent, België" [value]="dcLocation()" (input)="dcLocation.set($any($event.target).value)" required />
+            <input name="dcLocation" type="text" placeholder="Gent, België" [ngModel]="dcForm().location" (ngModelChange)="patch(dcForm, { location: $event })" required />
           </div>
         </div>
         <button type="submit" class="btn btn-primary btn-sm" style="margin-top: 12px">+ Datacenter</button>
       </form>
 
-      <form class="card" (submit)="createHall($event)">
+      <form class="card" (ngSubmit)="createHall()">
         <h3 class="card-title" style="margin-bottom: 12px">Nieuwe Zaal</h3>
         <div class="form-grid">
           <div class="field">
             <label>Datacenter *</label>
-            <select [value]="hallDatacenterId()" (change)="hallDatacenterId.set($any($event.target).value)">
+            <select name="hallDcId" [ngModel]="hallForm().datacenterId" (ngModelChange)="patch(hallForm, { datacenterId: $event })">
               @for (dc of infrastructure(); track dc.id) {
                 <option [value]="dc.id">{{ dc.code }} — {{ dc.name }}</option>
               }
@@ -84,22 +84,22 @@
           </div>
           <div class="field">
             <label>Zaalnaam *</label>
-            <input type="text" placeholder="Zaal E" [value]="hallName()" (input)="hallName.set($any($event.target).value)" required />
+            <input name="hallName" type="text" placeholder="Zaal E" [ngModel]="hallForm().name" (ngModelChange)="patch(hallForm, { name: $event })" required />
           </div>
           <div class="field field-full">
             <label>Verdieping *</label>
-            <input type="text" placeholder="Verdieping 1" [value]="hallFloor()" (input)="hallFloor.set($any($event.target).value)" required />
+            <input name="hallFloor" type="text" placeholder="Verdieping 1" [ngModel]="hallForm().floor" (ngModelChange)="patch(hallForm, { floor: $event })" required />
           </div>
         </div>
         <button type="submit" class="btn btn-primary btn-sm" style="margin-top: 12px">+ Zaal</button>
       </form>
 
-      <form class="card" (submit)="createRoom($event)">
+      <form class="card" (ngSubmit)="createRoom()">
         <h3 class="card-title" style="margin-bottom: 12px">Nieuwe Serverruimte</h3>
         <div class="form-grid">
           <div class="field">
             <label>Zaal *</label>
-            <select [value]="roomHallId()" (change)="roomHallId.set($any($event.target).value)">
+            <select name="roomHallId" [ngModel]="roomForm().hallId" (ngModelChange)="patch(roomForm, { hallId: $event })">
               @for (h of allHalls(); track h.id) {
                 <option [value]="h.id">{{ h.datacenterCode }} • {{ h.name }}</option>
               }
@@ -107,7 +107,7 @@
           </div>
           <div class="field">
             <label>Company *</label>
-            <select [value]="roomCompanyId()" (change)="roomCompanyId.set($any($event.target).value)">
+            <select name="roomCompanyId" [ngModel]="roomForm().companyId" (ngModelChange)="patch(roomForm, { companyId: $event })">
               @for (c of companies(); track c.id) {
                 <option [value]="c.id">{{ c.name }}</option>
               }
@@ -115,13 +115,13 @@
           </div>
           <div class="field">
             <label>Ruimtenaam *</label>
-            <input type="text" placeholder="Pod E1" [value]="roomName()" (input)="roomName.set($any($event.target).value)" required />
+            <input name="roomName" type="text" placeholder="Pod E1" [ngModel]="roomForm().name" (ngModelChange)="patch(roomForm, { name: $event })" required />
           </div>
           <div class="field">
             <label>Racks &amp; Security</label>
             <div style="display: flex; gap: 6px">
-              <input type="number" min="1" [value]="roomRackCount()" (input)="roomRackCount.set(+$any($event.target).value)" />
-              <select [value]="roomSecurityLevel()" (change)="roomSecurityLevel.set($any($event.target).value)">
+              <input name="roomRackCount" type="number" min="1" [ngModel]="roomForm().rackCount" (ngModelChange)="patch(roomForm, { rackCount: +$event })" />
+              <select name="roomSecurityLevel" [ngModel]="roomForm().securityLevel" (ngModelChange)="patch(roomForm, { securityLevel: $event })">
                 <option value="standard">standard</option>
                 <option value="high">high</option>
                 <option value="critical">critical</option>
@@ -204,18 +204,18 @@
 @if (activeTab() === 'companies' && isSuperadmin()) {
   <div class="card">
     <h2 class="card-title" style="margin-bottom: 12px">Nieuwe Company aanmaken</h2>
-    <form class="form-grid" (submit)="createCompany($event)">
+    <form class="form-grid" (ngSubmit)="createCompany()">
       <div class="field">
         <label>Bedrijfsnaam *</label>
-        <input type="text" [value]="compName()" (input)="compName.set($any($event.target).value)" required />
+        <input name="compName" type="text" [ngModel]="companyForm().name" (ngModelChange)="patch(companyForm, { name: $event })" required />
       </div>
       <div class="field">
         <label>BTW-nummer</label>
-        <input type="text" placeholder="BE0..." [value]="compVat()" (input)="compVat.set($any($event.target).value)" />
+        <input name="compVat" type="text" placeholder="BE0..." [ngModel]="companyForm().vatNumber" (ngModelChange)="patch(companyForm, { vatNumber: $event })" />
       </div>
       <div class="field">
         <label>Contact e-mail *</label>
-        <input type="email" [value]="compEmail()" (input)="compEmail.set($any($event.target).value)" required />
+        <input name="compEmail" type="email" [ngModel]="companyForm().contactEmail" (ngModelChange)="patch(companyForm, { contactEmail: $event })" required />
       </div>
       <div class="field" style="justify-content: flex-end">
         <button type="submit" class="btn btn-primary">+ Company opslaan</button>
@@ -260,26 +260,26 @@
 @if (activeTab() === 'staff' && isSuperadmin()) {
   <div class="card">
     <h2 class="card-title" style="margin-bottom: 12px">Nieuwe Staff-gebruiker aanmaken</h2>
-    <form class="form-grid" (submit)="createStaff($event)">
+    <form class="form-grid" (ngSubmit)="createStaff()">
       <div class="field">
         <label>Voornaam *</label>
-        <input type="text" [value]="staffFirstName()" (input)="staffFirstName.set($any($event.target).value)" required />
+        <input name="staffFirstName" type="text" [ngModel]="staffForm().firstName" (ngModelChange)="patch(staffForm, { firstName: $event })" required />
       </div>
       <div class="field">
         <label>Achternaam *</label>
-        <input type="text" [value]="staffLastName()" (input)="staffLastName.set($any($event.target).value)" required />
+        <input name="staffLastName" type="text" [ngModel]="staffForm().lastName" (ngModelChange)="patch(staffForm, { lastName: $event })" required />
       </div>
       <div class="field">
         <label>E-mail *</label>
-        <input type="email" [value]="staffEmail()" (input)="staffEmail.set($any($event.target).value)" required />
+        <input name="staffEmail" type="email" [ngModel]="staffForm().email" (ngModelChange)="patch(staffForm, { email: $event })" required />
       </div>
       <div class="field">
         <label>Telefoon</label>
-        <input type="text" [value]="staffPhone()" (input)="staffPhone.set($any($event.target).value)" />
+        <input name="staffPhone" type="text" [ngModel]="staffForm().phone" (ngModelChange)="patch(staffForm, { phone: $event })" />
       </div>
       <div class="field">
         <label>Rol *</label>
-        <select [value]="staffRole()" (change)="staffRole.set($any($event.target).value)">
+        <select name="staffRole" [ngModel]="staffForm().role" (ngModelChange)="patch(staffForm, { role: $event })">
           <option value="superadmin">Superadmin</option>
           <option value="noc_admin">NOC Admin</option>
           <option value="security">Security</option>
@@ -287,7 +287,7 @@
       </div>
       <div class="field">
         <label>Wachtwoord *</label>
-        <input type="password" [value]="staffPassword()" (input)="staffPassword.set($any($event.target).value)" required />
+        <input name="staffPassword" type="password" [ngModel]="staffForm().password" (ngModelChange)="patch(staffForm, { password: $event })" required />
       </div>
       <div class="field field-full">
         <button type="submit" class="btn btn-primary">+ Gebruiker aanmaken</button>

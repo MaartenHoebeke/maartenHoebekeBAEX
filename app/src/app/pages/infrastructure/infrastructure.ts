@@ -1,4 +1,5 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, WritableSignal, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { Company } from '../../models/company';
 import { Datacenter } from '../../models/datacenter';
 import { SecurityLevel } from '../../models/server-room';
@@ -7,8 +8,44 @@ import { Api } from '../../services/api';
 import { Auth } from '../../services/auth';
 import { Realtime } from '../../services/realtime';
 
+interface DcForm {
+  code: string;
+  name: string;
+  location: string;
+}
+
+interface HallForm {
+  datacenterId: string;
+  name: string;
+  floor: string;
+}
+
+interface RoomForm {
+  hallId: string;
+  companyId: string;
+  name: string;
+  rackCount: number;
+  securityLevel: SecurityLevel;
+}
+
+interface CompanyForm {
+  name: string;
+  vatNumber: string;
+  contactEmail: string;
+}
+
+interface StaffForm {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  password: string;
+  role: UserRole;
+}
+
 @Component({
   selector: 'app-infrastructure',
+  imports: [FormsModule],
   templateUrl: './infrastructure.html',
   styleUrl: './infrastructure.css'
 })
@@ -27,31 +64,24 @@ export class Infrastructure {
   readonly pageError = signal<string | null>(null);
   readonly actionSuccess = signal<string | null>(null);
 
-  // Superadmin quick-add forms
-  readonly dcCode = signal('');
-  readonly dcName = signal('');
-  readonly dcLocation = signal('');
-
-  readonly hallDatacenterId = signal('');
-  readonly hallName = signal('');
-  readonly hallFloor = signal('');
-
-  readonly roomHallId = signal('');
-  readonly roomCompanyId = signal('');
-  readonly roomName = signal('');
-  readonly roomRackCount = signal(12);
-  readonly roomSecurityLevel = signal<SecurityLevel>('standard');
-
-  readonly compName = signal('');
-  readonly compVat = signal('');
-  readonly compEmail = signal('');
-
-  readonly staffFirstName = signal('');
-  readonly staffLastName = signal('');
-  readonly staffEmail = signal('');
-  readonly staffPhone = signal('');
-  readonly staffPassword = signal('');
-  readonly staffRole = signal<UserRole>('security');
+  readonly dcForm = signal<DcForm>({ code: '', name: '', location: '' });
+  readonly hallForm = signal<HallForm>({ datacenterId: '', name: '', floor: '' });
+  readonly roomForm = signal<RoomForm>({
+    hallId: '',
+    companyId: '',
+    name: '',
+    rackCount: 12,
+    securityLevel: 'standard'
+  });
+  readonly companyForm = signal<CompanyForm>({ name: '', vatNumber: '', contactEmail: '' });
+  readonly staffForm = signal<StaffForm>({
+    firstName: '',
+    lastName: '',
+    email: '',
+    phone: '',
+    password: '',
+    role: 'security'
+  });
 
   readonly allHalls = computed(() =>
     this.infrastructure().flatMap((dc) =>
@@ -68,34 +98,32 @@ export class Infrastructure {
     });
   }
 
+  patch<T extends object>(target: WritableSignal<T>, changes: Partial<T>): void {
+    target.update((state) => ({ ...state, ...changes }));
+  }
+
   async loadData(): Promise<void> {
     this.pageError.set(null);
     try {
-      const requests: [Promise<Datacenter[]>, Promise<Company[]>, Promise<User[]> | null] = [
+      const [infra, companies, users] = await Promise.all([
         this.api.get<Datacenter[]>('/infrastructure'),
         this.api.get<Company[]>('/companies'),
-        this.isSuperadmin() ? this.api.get<User[]>('/users') : null
-      ];
-
-      const [infra, companies, users] = await Promise.all([
-        requests[0],
-        requests[1],
-        requests[2] ?? Promise.resolve([] as User[])
+        this.isSuperadmin() ? this.api.get<User[]>('/users') : Promise.resolve([] as User[])
       ]);
 
       this.infrastructure.set(infra);
       this.companies.set(companies);
       this.users.set(users);
 
-      if (!this.hallDatacenterId() && infra.length > 0) {
-        this.hallDatacenterId.set(infra[0].id);
+      if (!this.hallForm().datacenterId && infra.length > 0) {
+        this.patch(this.hallForm, { datacenterId: infra[0].id });
       }
       const halls = infra.flatMap((d) => d.halls ?? []);
-      if (!this.roomHallId() && halls.length > 0) {
-        this.roomHallId.set(halls[0].id);
+      if (!this.roomForm().hallId && halls.length > 0) {
+        this.patch(this.roomForm, { hallId: halls[0].id });
       }
-      if (!this.roomCompanyId() && companies.length > 0) {
-        this.roomCompanyId.set(companies[0].id);
+      if (!this.roomForm().companyId && companies.length > 0) {
+        this.patch(this.roomForm, { companyId: companies[0].id });
       }
     } catch (err) {
       this.pageError.set(err instanceof Error ? err.message : 'Laden van infrastructuur mislukt.');
@@ -104,18 +132,11 @@ export class Infrastructure {
     }
   }
 
-  async createDatacenter(event: Event): Promise<void> {
-    event.preventDefault();
+  async createDatacenter(): Promise<void> {
     this.clearAlerts();
     try {
-      await this.api.post('/datacenters', {
-        code: this.dcCode(),
-        name: this.dcName(),
-        location: this.dcLocation()
-      });
-      this.dcCode.set('');
-      this.dcName.set('');
-      this.dcLocation.set('');
+      await this.api.post('/datacenters', this.dcForm());
+      this.dcForm.set({ code: '', name: '', location: '' });
       this.actionSuccess.set('Datacenter toegevoegd.');
       await this.loadData();
     } catch (err) {
@@ -134,17 +155,11 @@ export class Infrastructure {
     }
   }
 
-  async createHall(event: Event): Promise<void> {
-    event.preventDefault();
+  async createHall(): Promise<void> {
     this.clearAlerts();
     try {
-      await this.api.post('/halls', {
-        datacenterId: this.hallDatacenterId(),
-        name: this.hallName(),
-        floor: this.hallFloor()
-      });
-      this.hallName.set('');
-      this.hallFloor.set('');
+      await this.api.post('/halls', this.hallForm());
+      this.patch(this.hallForm, { name: '', floor: '' });
       this.actionSuccess.set('Zaal toegevoegd.');
       await this.loadData();
     } catch (err) {
@@ -163,18 +178,11 @@ export class Infrastructure {
     }
   }
 
-  async createRoom(event: Event): Promise<void> {
-    event.preventDefault();
+  async createRoom(): Promise<void> {
     this.clearAlerts();
     try {
-      await this.api.post('/rooms', {
-        hallId: this.roomHallId(),
-        companyId: this.roomCompanyId(),
-        name: this.roomName(),
-        rackCount: this.roomRackCount(),
-        securityLevel: this.roomSecurityLevel()
-      });
-      this.roomName.set('');
+      await this.api.post('/rooms', this.roomForm());
+      this.patch(this.roomForm, { name: '' });
       this.actionSuccess.set('Serverruimte toegevoegd.');
       await this.loadData();
     } catch (err) {
@@ -194,18 +202,11 @@ export class Infrastructure {
     }
   }
 
-  async createCompany(event: Event): Promise<void> {
-    event.preventDefault();
+  async createCompany(): Promise<void> {
     this.clearAlerts();
     try {
-      await this.api.post('/companies', {
-        name: this.compName(),
-        vatNumber: this.compVat(),
-        contactEmail: this.compEmail()
-      });
-      this.compName.set('');
-      this.compVat.set('');
-      this.compEmail.set('');
+      await this.api.post('/companies', this.companyForm());
+      this.companyForm.set({ name: '', vatNumber: '', contactEmail: '' });
       this.actionSuccess.set('Company toegevoegd.');
       await this.loadData();
     } catch (err) {
@@ -224,23 +225,18 @@ export class Infrastructure {
     }
   }
 
-  async createStaff(event: Event): Promise<void> {
-    event.preventDefault();
+  async createStaff(): Promise<void> {
     this.clearAlerts();
     try {
-      await this.api.post('/users', {
-        firstName: this.staffFirstName(),
-        lastName: this.staffLastName(),
-        email: this.staffEmail(),
-        phone: this.staffPhone(),
-        password: this.staffPassword(),
-        role: this.staffRole()
+      await this.api.post('/users', this.staffForm());
+      this.staffForm.set({
+        firstName: '',
+        lastName: '',
+        email: '',
+        phone: '',
+        password: '',
+        role: 'security'
       });
-      this.staffFirstName.set('');
-      this.staffLastName.set('');
-      this.staffEmail.set('');
-      this.staffPhone.set('');
-      this.staffPassword.set('');
       this.actionSuccess.set('Systeemgebruiker aangemaakt.');
       await this.loadData();
     } catch (err) {

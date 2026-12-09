@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { BadgeStatus, BadgeType } from '../../models/badge';
 import { BadgeOwner } from '../../models/badge-owner';
 import { Company } from '../../models/company';
@@ -8,9 +9,46 @@ import { Api } from '../../services/api';
 import { Auth } from '../../services/auth';
 import { Realtime } from '../../services/realtime';
 
+interface BadgeOwnerForm {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  password: string;
+  companyId: string;
+  badgeType: BadgeType;
+  status: BadgeStatus;
+  validFrom: string;
+  validUntil: string;
+  notes: string;
+  roomIds: string[];
+}
+
+interface BadgeOwnerFilters {
+  search: string;
+  status: string;
+  type: string;
+  company: string;
+}
+
+const EMPTY_FORM: BadgeOwnerForm = {
+  firstName: '',
+  lastName: '',
+  email: '',
+  phone: '',
+  password: '',
+  companyId: '',
+  badgeType: 'permanent',
+  status: 'active',
+  validFrom: '',
+  validUntil: '',
+  notes: '',
+  roomIds: []
+};
+
 @Component({
   selector: 'app-badgeowners',
-  imports: [DatePipe],
+  imports: [DatePipe, FormsModule],
   templateUrl: './badgeowners.html',
   styleUrl: './badgeowners.css'
 })
@@ -25,46 +63,25 @@ export class Badgeowners {
   readonly loading = signal<boolean>(true);
   readonly pageError = signal<string | null>(null);
 
-  // Filter signals
-  readonly searchQuery = signal<string>('');
-  readonly statusFilter = signal<string>('');
-  readonly typeFilter = signal<string>('');
-  readonly companyFilter = signal<string>('');
+  readonly filters = signal<BadgeOwnerFilters>({ search: '', status: '', type: '', company: '' });
 
-  // Permissions
   readonly canManage = computed(() => {
     const role = this.auth.role();
     return role === 'superadmin' || role === 'noc_admin' || role === 'client';
   });
   readonly isClient = computed(() => this.auth.role() === 'client');
 
-  // Detail inspection drawer/modal (especially useful for Security read-only)
   readonly inspectedOwner = signal<BadgeOwner | null>(null);
 
-  // Create / Edit modal state
   readonly modalOpen = signal<boolean>(false);
   readonly editingId = signal<string | null>(null);
   readonly saving = signal<boolean>(false);
   readonly modalError = signal<string | null>(null);
-
-  readonly formFirstName = signal<string>('');
-  readonly formLastName = signal<string>('');
-  readonly formEmail = signal<string>('');
-  readonly formPhone = signal<string>('');
-  readonly formPassword = signal<string>('');
-  readonly formCompanyId = signal<string>('');
-  readonly formBadgeType = signal<BadgeType>('permanent');
-  readonly formStatus = signal<BadgeStatus>('active');
-  readonly formValidFrom = signal<string>('');
-  readonly formValidUntil = signal<string>('');
-  readonly formNotes = signal<string>('');
-  readonly formRoomIds = signal<string[]>([]);
+  readonly form = signal<BadgeOwnerForm>(EMPTY_FORM);
 
   readonly filteredBadgeOwners = computed(() => {
-    const q = this.searchQuery().trim().toLowerCase();
-    const status = this.statusFilter();
-    const type = this.typeFilter();
-    const company = this.companyFilter();
+    const { search, status, type, company } = this.filters();
+    const q = search.trim().toLowerCase();
 
     return this.badgeOwners().filter((owner) => {
       if (company && owner.companyId !== company) return false;
@@ -87,15 +104,22 @@ export class Badgeowners {
 
   // Rooms scoped strictly to the selected company in the create/edit modal
   readonly availableCompanyRooms = computed(() => {
-    const cid = this.formCompanyId();
-    if (!cid) return [];
-    return this.allRooms().filter((r) => r.companyId === cid);
+    const cid = this.form().companyId;
+    return cid ? this.allRooms().filter((r) => r.companyId === cid) : [];
   });
 
   constructor() {
     this.realtime.watch(['badgeowners', 'companies', 'infrastructure'], () => {
       void this.loadData();
     });
+  }
+
+  patchFilters(patch: Partial<BadgeOwnerFilters>): void {
+    this.filters.update((f) => ({ ...f, ...patch }));
+  }
+
+  patchForm(patch: Partial<BadgeOwnerForm>): void {
+    this.form.update((f) => ({ ...f, ...patch }));
   }
 
   async loadData(): Promise<void> {
@@ -125,49 +149,36 @@ export class Badgeowners {
   openCreateModal(): void {
     this.editingId.set(null);
     this.modalError.set(null);
-    this.formFirstName.set('');
-    this.formLastName.set('');
-    this.formEmail.set('');
-    this.formPhone.set('');
-    this.formPassword.set('');
-
     const defaultCompanyId = this.isClient()
       ? (this.auth.currentUser()?.companyId ?? '')
       : (this.companies()[0]?.id ?? '');
-    this.formCompanyId.set(defaultCompanyId);
 
-    this.formBadgeType.set('permanent');
-    this.formStatus.set('active');
-    const nowLocal = this.toDatetimeLocal(new Date().toISOString());
-    const twoWeeksLater = this.toDatetimeLocal(
-      new Date(Date.now() + 14 * 86400000).toISOString()
-    );
-    this.formValidFrom.set(nowLocal);
-    this.formValidUntil.set(twoWeeksLater);
-    this.formNotes.set('');
-    this.formRoomIds.set([]);
+    this.form.set({
+      ...EMPTY_FORM,
+      companyId: defaultCompanyId,
+      validFrom: this.toDatetimeLocal(new Date().toISOString()),
+      validUntil: this.toDatetimeLocal(new Date(Date.now() + 14 * 86400000).toISOString())
+    });
     this.modalOpen.set(true);
   }
 
   openEditModal(owner: BadgeOwner): void {
     this.editingId.set(owner.id);
     this.modalError.set(null);
-    this.formFirstName.set(owner.firstName);
-    this.formLastName.set(owner.lastName);
-    this.formEmail.set(owner.email);
-    this.formPhone.set(owner.phone || '');
-    this.formPassword.set('');
-    this.formCompanyId.set(owner.companyId);
-    this.formBadgeType.set(owner.badge?.badgeType ?? 'permanent');
-    this.formStatus.set(owner.badge?.status ?? 'active');
-    this.formValidFrom.set(
-      owner.badge?.validFrom ? this.toDatetimeLocal(owner.badge.validFrom) : ''
-    );
-    this.formValidUntil.set(
-      owner.badge?.validUntil ? this.toDatetimeLocal(owner.badge.validUntil) : ''
-    );
-    this.formNotes.set(owner.badge?.notes ?? '');
-    this.formRoomIds.set([...owner.roomIds]);
+    this.form.set({
+      firstName: owner.firstName,
+      lastName: owner.lastName,
+      email: owner.email,
+      phone: owner.phone || '',
+      password: '',
+      companyId: owner.companyId,
+      badgeType: owner.badge?.badgeType ?? 'permanent',
+      status: owner.badge?.status ?? 'active',
+      validFrom: owner.badge?.validFrom ? this.toDatetimeLocal(owner.badge.validFrom) : '',
+      validUntil: owner.badge?.validUntil ? this.toDatetimeLocal(owner.badge.validUntil) : '',
+      notes: owner.badge?.notes ?? '',
+      roomIds: [...owner.roomIds]
+    });
     this.modalOpen.set(true);
   }
 
@@ -177,41 +188,43 @@ export class Badgeowners {
   }
 
   onCompanyChange(companyId: string): void {
-    this.formCompanyId.set(companyId);
-    this.formRoomIds.set([]);
+    this.patchForm({ companyId, roomIds: [] });
   }
 
   toggleRoomSelection(roomId: string): void {
-    this.formRoomIds.update((ids) =>
-      ids.includes(roomId) ? ids.filter((id) => id !== roomId) : [...ids, roomId]
-    );
+    this.form.update((f) => ({
+      ...f,
+      roomIds: f.roomIds.includes(roomId)
+        ? f.roomIds.filter((id) => id !== roomId)
+        : [...f.roomIds, roomId]
+    }));
   }
 
-  async saveBadgeOwner(event: Event): Promise<void> {
-    event.preventDefault();
+  async saveBadgeOwner(): Promise<void> {
     this.modalError.set(null);
     this.saving.set(true);
 
     try {
+      const f = this.form();
       const payload: Record<string, unknown> = {
-        firstName: this.formFirstName(),
-        lastName: this.formLastName(),
-        email: this.formEmail(),
-        phone: this.formPhone(),
-        companyId: this.formCompanyId(),
-        badgeType: this.formBadgeType(),
-        status: this.formStatus(),
-        notes: this.formNotes(),
-        roomIds: this.formRoomIds(),
-        validFrom: this.formValidFrom() ? new Date(this.formValidFrom()).toISOString() : undefined,
+        firstName: f.firstName,
+        lastName: f.lastName,
+        email: f.email,
+        phone: f.phone,
+        companyId: f.companyId,
+        badgeType: f.badgeType,
+        status: f.status,
+        notes: f.notes,
+        roomIds: f.roomIds,
+        validFrom: f.validFrom ? new Date(f.validFrom).toISOString() : undefined,
         validUntil:
-          this.formBadgeType() === 'temporary' && this.formValidUntil()
-            ? new Date(this.formValidUntil()).toISOString()
+          f.badgeType === 'temporary' && f.validUntil
+            ? new Date(f.validUntil).toISOString()
             : null
       };
 
-      if (this.formPassword().trim()) {
-        payload['password'] = this.formPassword().trim();
+      if (f.password.trim()) {
+        payload['password'] = f.password.trim();
       }
 
       const editing = this.editingId();
