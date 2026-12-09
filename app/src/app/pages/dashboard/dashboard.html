@@ -2,7 +2,7 @@
   <div>
     <h1 class="page-title">Overzicht Datacenter Toegang</h1>
     <p class="page-subtitle">
-      Realtime status van toegangsbadges, serverruimtes en entry point scans (geen harde refresh nodig).
+      Actuele status van toegangsbadges, serverruimtes en entry point scans.
     </p>
   </div>
   <div class="btn-row">
@@ -49,7 +49,7 @@
   <section class="card">
     <div class="card-header">
       <h2 class="card-title">Recente Entry Point Scans</h2>
-      <span class="pill pill-active">Live via WebSocket</span>
+      <span class="pill pill-active">Live</span>
     </div>
 
     @if (loading()) {
@@ -94,13 +94,8 @@
 
   <section class="card">
     <div class="card-header">
-      <h2 class="card-title">Bedrijfsregels &amp; Snelkoppelingen</h2>
+      <h2 class="card-title">Snelkoppelingen</h2>
     </div>
-    <ul class="rules-list">
-      <li>Elke client hoort bij een specifieke company; meerdere clients per company worden ondersteund.</li>
-      <li>Elke company heeft serverruimtes verspreid over meerdere zalen en datacenters.</li>
-      <li>Niet elke badgeowner krijgt toegang tot alle serverruimtes van zijn werkgever — per ruimte toegekend.</li>
-    </ul>
 
     <div class="quick-links">
       <a routerLink="/badgeowners" class="quick-link">

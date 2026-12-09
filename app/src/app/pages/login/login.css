@@ -9,7 +9,7 @@
 
 .login-card {
   width: 100%;
-  max-width: 460px;
+  max-width: 420px;
   background: #ffffff;
   border-radius: 14px;
   padding: 28px;
@@ -56,62 +56,4 @@
   width: 100%;
   padding: 10px 16px;
   margin-top: 4px;
-}
-
-.demo-section {
-  margin-top: 22px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
-}
-
-.demo-title {
-  font-size: 0.78rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-muted);
-  margin-bottom: 10px;
-}
-
-.demo-chips {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-}
-
-.demo-chip {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: #f8fafc;
-  cursor: pointer;
-  text-align: left;
-  font-family: inherit;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-
-.demo-chip:hover {
-  border-color: var(--primary);
-  background: var(--primary-soft);
-}
-
-.demo-chip strong {
-  font-size: 0.82rem;
-  color: var(--text-main);
-}
-
-.demo-chip span {
-  font-size: 0.74rem;
-  color: var(--text-muted);
-}
-
-.security-note {
-  margin-top: 16px;
-  font-size: 0.76rem;
-  color: var(--text-muted);
-  text-align: center;
 }

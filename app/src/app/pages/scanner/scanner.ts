@@ -83,7 +83,7 @@ export class Scanner {
     }
   }
 
-  async simulateScan(): Promise<void> {
+  async verifyBadge(): Promise<void> {
     this.pageError.set(null);
     this.scanning.set(true);
 

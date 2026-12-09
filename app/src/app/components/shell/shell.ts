@@ -51,9 +51,9 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 const ROLE_LABELS: Record<UserRole, string> = {
-  superadmin: 'Superadmin (God Mode)',
+  superadmin: 'Superadmin',
   noc_admin: 'NOC Admin',
-  security: 'Security (Read-Only)',
+  security: 'Security',
   client: 'Client Beheerder',
   badgeowner: 'Badgeowner'
 };

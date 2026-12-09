@@ -1,8 +1,8 @@
 <div class="page-header">
   <div>
-    <h1 class="page-title">Entry Point Scanner &amp; Toegangslogs</h1>
+    <h1 class="page-title">Entry Point Controle &amp; Toegangslogs</h1>
     <p class="page-subtitle">
-      Simuleer fysieke deurscanners via de REST API en inspecteer welke badges per serverruimte toegang hebben.
+      Controleer badge-toegang per serverruimte en bekijk welke badges geautoriseerd zijn.
     </p>
   </div>
 </div>
@@ -14,11 +14,10 @@
 <div class="scanner-grid">
   <section class="card">
     <div class="card-header">
-      <h2 class="card-title">Entry Point Simulator</h2>
-      <span class="pill pill-neutral mono">POST /api/scanner/verify</span>
+      <h2 class="card-title">Badge Verificatie</h2>
     </div>
 
-    <form (ngSubmit)="simulateScan()" class="form-grid">
+    <form (ngSubmit)="verifyBadge()" class="form-grid">
       <div class="field field-full">
         <label>Serverruimte (Entry Point) *</label>
         <select
@@ -67,7 +66,7 @@
 
       <div class="field field-full">
         <button type="submit" class="btn btn-primary" [disabled]="scanning()">
-          {{ scanning() ? 'Scannen...' : 'Simuleer Badge Scan' }}
+          {{ scanning() ? 'Controleren...' : 'Toegang controleren' }}
         </button>
       </div>
     </form>
@@ -93,7 +92,7 @@
 
   <section class="card">
     <div class="card-header">
-      <h2 class="card-title">Geautoriseerde Badges (Scanner Feed)</h2>
+      <h2 class="card-title">Geautoriseerde Badges</h2>
       <span class="pill pill-blue">{{ authorizedFeed()?.authorizedCount ?? 0 }} actief</span>
     </div>
 
@@ -131,8 +130,8 @@
 
 <section class="card" style="margin-top: 16px">
   <div class="card-header">
-    <h2 class="card-title">Live Toegangslogs</h2>
-    <span class="pill pill-active">Realtime sync</span>
+    <h2 class="card-title">Toegangslogs</h2>
+    <span class="pill pill-active">Live</span>
   </div>
 
   @if (logs().length === 0) {

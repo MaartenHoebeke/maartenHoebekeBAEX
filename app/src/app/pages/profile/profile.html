@@ -15,7 +15,6 @@
   <section class="card">
     <div class="card-header">
       <h2 class="card-title">Persoonlijke Gegevens Bewerken</h2>
-      <span class="pill pill-neutral mono">PUT /api/profile</span>
     </div>
 
     @if (error(); as errMsg) {
@@ -151,7 +150,7 @@
   <section class="card" style="margin-top: 16px">
     <div class="card-header">
       <h2 class="card-title">Mijn Recente Scans</h2>
-      <span class="pill pill-active">Live via WebSocket</span>
+      <span class="pill pill-active">Live</span>
     </div>
 
     @if (personalLogs().length === 0) {
