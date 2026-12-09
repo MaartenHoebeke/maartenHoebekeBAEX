@@ -1,0 +1,126 @@
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Overzicht Datacenter Toegang</h1>
+    <p class="page-subtitle">
+      Realtime status van toegangsbadges, serverruimtes en entry point scans (geen harde refresh nodig).
+    </p>
+  </div>
+  <div class="btn-row">
+    @if (auth.role() === 'superadmin' || auth.role() === 'noc_admin' || auth.role() === 'client') {
+      <a routerLink="/badgeowners" class="btn btn-primary">Badgeowners beheren</a>
+    }
+    @if (auth.role() === 'superadmin' || auth.role() === 'noc_admin' || auth.role() === 'security') {
+      <a routerLink="/scanner" class="btn btn-secondary">Entry Scanner openen</a>
+    }
+  </div>
+</div>
+
+@if (error(); as errMsg) {
+  <div class="alert alert-error">{{ errMsg }}</div>
+}
+
+<div class="kpi-grid">
+  <div class="kpi-card">
+    <div class="kpi-label">Actieve Badges</div>
+    <div class="kpi-value">{{ activeBadges() }} / {{ totalBadges() }}</div>
+    <div class="kpi-meta">{{ temporaryBadges() }} tijdelijk • {{ blockedOrExpiredBadges() }} geblokkeerd/verlopen</div>
+  </div>
+
+  <div class="kpi-card">
+    <div class="kpi-label">Serverruimtes</div>
+    <div class="kpi-value">{{ rooms().length }}</div>
+    <div class="kpi-meta">Over {{ companies().length }} {{ companies().length === 1 ? 'company' : 'companies' }}</div>
+  </div>
+
+  <div class="kpi-card">
+    <div class="kpi-label">Recente Scans Toegestaan</div>
+    <div class="kpi-value" style="color: var(--emerald-text)">{{ grantedScansCount() }}</div>
+    <div class="kpi-meta">Laatste 12 scanner-events</div>
+  </div>
+
+  <div class="kpi-card">
+    <div class="kpi-label">Recente Scans Geweigerd</div>
+    <div class="kpi-value" style="color: var(--rose-text)">{{ deniedScansCount() }}</div>
+    <div class="kpi-meta">Automatische badge- &amp; zaalcontrole</div>
+  </div>
+</div>
+
+<div class="dashboard-grid">
+  <section class="card">
+    <div class="card-header">
+      <h2 class="card-title">Recente Entry Point Scans</h2>
+      <span class="pill pill-active">Live via WebSocket</span>
+    </div>
+
+    @if (loading()) {
+      <div class="empty-state">Gegevens laden...</div>
+    } @else if (recentLogs().length === 0) {
+      <div class="empty-state">Nog geen scanlogs beschikbaar.</div>
+    } @else {
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Tijdstip</th>
+              <th>Badgeowner</th>
+              <th>Serverruimte</th>
+              <th>Resultaat</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (log of recentLogs(); track log.id) {
+              <tr>
+                <td class="muted">{{ log.scannedAt | date: 'dd/MM HH:mm:ss' }}</td>
+                <td>
+                  <div><strong>{{ log.badgeOwnerName }}</strong></div>
+                  <div class="mono muted">{{ log.badgeCode }}</div>
+                </td>
+                <td>
+                  <div>{{ log.roomName }}</div>
+                  <div class="muted" style="font-size: 0.78rem">{{ log.datacenterName }} • {{ log.hallName }}</div>
+                </td>
+                <td>
+                  <span class="pill" [class.pill-granted]="log.granted" [class.pill-denied]="!log.granted">
+                    {{ log.granted ? 'TOEGANG' : log.reason }}
+                  </span>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+
+  <section class="card">
+    <div class="card-header">
+      <h2 class="card-title">Bedrijfsregels &amp; Snelkoppelingen</h2>
+    </div>
+    <ul class="rules-list">
+      <li>Elke client hoort bij een specifieke company; meerdere clients per company worden ondersteund.</li>
+      <li>Elke company heeft serverruimtes verspreid over meerdere zalen en datacenters.</li>
+      <li>Niet elke badgeowner krijgt toegang tot alle serverruimtes van zijn werkgever — per ruimte toegekend.</li>
+    </ul>
+
+    <div class="quick-links">
+      <a routerLink="/badgeowners" class="quick-link">
+        <strong>Badgeowners &amp; Ruimtes</strong>
+        <span>Bekijk of beheer langdurige en tijdelijke badges</span>
+      </a>
+      <a routerLink="/infrastructure" class="quick-link">
+        <strong>Datacenter Hiërarchie</strong>
+        <span>Datacenters → Zalen → Serverruimtes</span>
+      </a>
+      @if (auth.role() === 'superadmin' || auth.role() === 'noc_admin') {
+        <a routerLink="/clients" class="quick-link">
+          <strong>Client Beheerders</strong>
+          <span>Beheer client-accounts per company</span>
+        </a>
+      }
+      <a routerLink="/profile" class="quick-link">
+        <strong>Mijn Profiel</strong>
+        <span>Persoonlijke gegevens bijwerken</span>
+      </a>
+    </div>
+  </section>
+</div>
