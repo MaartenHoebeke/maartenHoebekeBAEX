@@ -8,35 +8,16 @@ export function createInfrastructureRouter(db, authMiddleware, broadcastChange =
   const { authenticate, requireRoles } = authMiddleware;
 
   // GET /api/infrastructure -> Hierarchical Datacenters -> Halls -> ServerRooms
-  // Client/Badgeowner only see server rooms owned by their company.
-  router.get('/infrastructure', authenticate, (req, res) => {
+  router.get('/infrastructure', authenticate, async (req, res) => {
     const isTenantScoped = req.user.role === 'client' || req.user.role === 'badgeowner';
-
-    const tree = db.state.datacenters.map((dc) => {
-      const halls = db.state.halls
-        .filter((h) => h.datacenterId === dc.id)
-        .map((hall) => {
-          let rooms = db.state.serverRooms.filter((r) => r.hallId === hall.id);
-          if (isTenantScoped) {
-            rooms = rooms.filter((r) => r.companyId === req.user.companyId);
-          }
-          return {
-            ...hall,
-            rooms: rooms.map((r) => db.enrichRoom(r))
-          };
-        });
-
-      return {
-        ...dc,
-        halls
-      };
+    const tree = await db.getInfrastructureTree({
+      companyId: isTenantScoped ? req.user.companyId : null
     });
-
     return res.status(200).json(tree);
   });
 
   // POST /api/datacenters -> Superadmin only
-  router.post('/datacenters', authenticate, requireRoles('superadmin'), (req, res) => {
+  router.post('/datacenters', authenticate, requireRoles('superadmin'), async (req, res) => {
     const code = String(req.body?.code || '').trim().toUpperCase();
     const name = String(req.body?.name || '').trim();
     const location = String(req.body?.location || '').trim();
@@ -45,49 +26,43 @@ export function createInfrastructureRouter(db, authMiddleware, broadcastChange =
       return res.status(400).json({ error: 'Code, naam en locatie zijn verplicht.' });
     }
 
-    const exists = db.state.datacenters.find((dc) => dc.code.toUpperCase() === code);
-    if (exists) {
+    if (await db.findDatacenterByCode(code)) {
       return res.status(409).json({ error: 'Er bestaat al een datacenter met deze code.' });
     }
 
-    const dc = {
+    const dc = await db.createDatacenter({
       id: `dc-${crypto.randomUUID().slice(0, 8)}`,
       code,
       name,
       location,
       createdAt: new Date().toISOString()
-    };
+    });
 
-    db.state.datacenters.push(dc);
-    db.save();
     broadcastChange('infrastructure', 'created', { datacenterId: dc.id });
-
     return res.status(201).json(dc);
   });
 
   // DELETE /api/datacenters/:id -> Superadmin only (409 if halls exist)
-  router.delete('/datacenters/:id', authenticate, requireRoles('superadmin'), (req, res) => {
-    const idx = db.state.datacenters.findIndex((dc) => dc.id === req.params.id);
-    if (idx === -1) {
+  router.delete('/datacenters/:id', authenticate, requireRoles('superadmin'), async (req, res) => {
+    const existing = await db.findDatacenterById(req.params.id);
+    if (!existing) {
       return res.status(404).json({ error: 'Datacenter niet gevonden.' });
     }
 
-    const hasHalls = db.state.halls.some((h) => h.datacenterId === req.params.id);
-    if (hasHalls) {
+    if (await db.datacenterHasHalls(existing.id)) {
       return res.status(409).json({
         error: 'Datacenter kan niet verwijderd worden zolang er zalen aan gekoppeld zijn.'
       });
     }
 
-    const [removed] = db.state.datacenters.splice(idx, 1);
-    db.save();
-    broadcastChange('infrastructure', 'deleted', { datacenterId: removed.id });
+    await db.deleteDatacenter(existing.id);
+    broadcastChange('infrastructure', 'deleted', { datacenterId: existing.id });
 
-    return res.status(200).json({ message: 'Datacenter verwijderd.', id: removed.id });
+    return res.status(200).json({ message: 'Datacenter verwijderd.', id: existing.id });
   });
 
   // POST /api/halls -> Superadmin only
-  router.post('/halls', authenticate, requireRoles('superadmin'), (req, res) => {
+  router.post('/halls', authenticate, requireRoles('superadmin'), async (req, res) => {
     const datacenterId = String(req.body?.datacenterId || '').trim();
     const name = String(req.body?.name || '').trim();
     const floor = String(req.body?.floor || '').trim();
@@ -96,69 +71,60 @@ export function createInfrastructureRouter(db, authMiddleware, broadcastChange =
       return res.status(400).json({ error: 'Datacenter, zaalnaam en verdieping zijn verplicht.' });
     }
 
-    const dc = db.state.datacenters.find((d) => d.id === datacenterId);
-    if (!dc) {
+    if (!(await db.findDatacenterById(datacenterId))) {
       return res.status(404).json({ error: 'Datacenter niet gevonden.' });
     }
 
-    const duplicate = db.state.halls.find(
-      (h) => h.datacenterId === datacenterId && h.name.toLowerCase() === name.toLowerCase()
-    );
-    if (duplicate) {
+    if (await db.hallExistsInDatacenter(datacenterId, name)) {
       return res.status(409).json({ error: 'Deze zaal bestaat al in dit datacenter.' });
     }
 
-    const hall = {
+    const hall = await db.createHall({
       id: `hall-${crypto.randomUUID().slice(0, 8)}`,
       datacenterId,
       name,
       floor,
       createdAt: new Date().toISOString()
-    };
+    });
 
-    db.state.halls.push(hall);
-    db.save();
     broadcastChange('infrastructure', 'created', { hallId: hall.id });
-
     return res.status(201).json(hall);
   });
 
   // DELETE /api/halls/:id -> Superadmin only (409 if rooms exist)
-  router.delete('/halls/:id', authenticate, requireRoles('superadmin'), (req, res) => {
-    const idx = db.state.halls.findIndex((h) => h.id === req.params.id);
-    if (idx === -1) {
+  router.delete('/halls/:id', authenticate, requireRoles('superadmin'), async (req, res) => {
+    const existing = await db.findHallById(req.params.id);
+    if (!existing) {
       return res.status(404).json({ error: 'Zaal niet gevonden.' });
     }
 
-    const hasRooms = db.state.serverRooms.some((r) => r.hallId === req.params.id);
-    if (hasRooms) {
+    if (await db.hallHasRooms(existing.id)) {
       return res.status(409).json({
         error: 'Zaal kan niet verwijderd worden zolang er serverruimtes in aanwezig zijn.'
       });
     }
 
-    const [removed] = db.state.halls.splice(idx, 1);
-    db.save();
-    broadcastChange('infrastructure', 'deleted', { hallId: removed.id });
+    await db.deleteHall(existing.id);
+    broadcastChange('infrastructure', 'deleted', { hallId: existing.id });
 
-    return res.status(200).json({ message: 'Zaal verwijderd.', id: removed.id });
+    return res.status(200).json({ message: 'Zaal verwijderd.', id: existing.id });
   });
 
   // GET /api/rooms -> Flat enriched list of server rooms (filtered for Client/Badgeowner)
-  router.get('/rooms', authenticate, (req, res) => {
-    let rooms = db.state.serverRooms;
-
+  router.get('/rooms', authenticate, async (req, res) => {
+    let companyId = null;
     if (req.user.role === 'client' || req.user.role === 'badgeowner') {
-      rooms = rooms.filter((r) => r.companyId === req.user.companyId);
+      companyId = req.user.companyId;
     } else if (req.query.companyId) {
-      rooms = rooms.filter((r) => r.companyId === String(req.query.companyId));
+      companyId = String(req.query.companyId);
     }
 
-    return res.status(200).json(rooms.map((r) => db.enrichRoom(r)));
+    const rooms = await db.listRooms({ companyId });
+    return res.status(200).json(rooms);
   });
 
   // POST /api/rooms -> Superadmin creates a new server room inside a hall for a company
-  router.post('/rooms', authenticate, requireRoles('superadmin'), (req, res) => {
+  router.post('/rooms', authenticate, requireRoles('superadmin'), async (req, res) => {
     const hallId = String(req.body?.hallId || '').trim();
     const companyId = String(req.body?.companyId || '').trim();
     const name = String(req.body?.name || '').trim();
@@ -175,14 +141,14 @@ export function createInfrastructureRouter(db, authMiddleware, broadcastChange =
       return res.status(400).json({ error: 'Ongeldig beveiligingsniveau.' });
     }
 
-    if (!db.state.halls.some((h) => h.id === hallId)) {
+    if (!(await db.findHallById(hallId))) {
       return res.status(404).json({ error: 'Zaal niet gevonden.' });
     }
-    if (!db.state.companies.some((c) => c.id === companyId)) {
+    if (!(await db.findCompanyById(companyId))) {
       return res.status(404).json({ error: 'Company niet gevonden.' });
     }
 
-    const room = {
+    const room = await db.createRoom({
       id: `room-${crypto.randomUUID().slice(0, 8)}`,
       hallId,
       companyId,
@@ -190,32 +156,29 @@ export function createInfrastructureRouter(db, authMiddleware, broadcastChange =
       rackCount,
       securityLevel,
       createdAt: new Date().toISOString()
-    };
+    });
 
-    db.state.serverRooms.push(room);
-    db.save();
     broadcastChange('infrastructure', 'created', { roomId: room.id, companyId });
-
-    return res.status(201).json(db.enrichRoom(room));
+    return res.status(201).json(room);
   });
 
   // PUT /api/rooms/:id -> Superadmin updates a server room
-  router.put('/rooms/:id', authenticate, requireRoles('superadmin'), (req, res) => {
-    const room = db.state.serverRooms.find((r) => r.id === req.params.id);
-    if (!room) {
+  router.put('/rooms/:id', authenticate, requireRoles('superadmin'), async (req, res) => {
+    const existing = await db.findRoomById(req.params.id);
+    if (!existing) {
       return res.status(404).json({ error: 'Serverruimte niet gevonden.' });
     }
 
-    const hallId = req.body?.hallId !== undefined ? String(req.body.hallId).trim() : room.hallId;
+    const hallId = req.body?.hallId !== undefined ? String(req.body.hallId).trim() : existing.hallId;
     const companyId =
-      req.body?.companyId !== undefined ? String(req.body.companyId).trim() : room.companyId;
-    const name = req.body?.name !== undefined ? String(req.body.name).trim() : room.name;
+      req.body?.companyId !== undefined ? String(req.body.companyId).trim() : existing.companyId;
+    const name = req.body?.name !== undefined ? String(req.body.name).trim() : existing.name;
     const rackCount =
-      req.body?.rackCount !== undefined ? Number(req.body.rackCount) : room.rackCount;
+      req.body?.rackCount !== undefined ? Number(req.body.rackCount) : existing.rackCount;
     const securityLevel =
       req.body?.securityLevel !== undefined
         ? String(req.body.securityLevel).trim()
-        : room.securityLevel;
+        : existing.securityLevel;
 
     if (!name || !Number.isFinite(rackCount) || rackCount < 1) {
       return res.status(400).json({ error: 'Geldige naam en aantal racks (>= 1) zijn verplicht.' });
@@ -223,44 +186,36 @@ export function createInfrastructureRouter(db, authMiddleware, broadcastChange =
     if (!VALID_SECURITY_LEVELS.includes(securityLevel)) {
       return res.status(400).json({ error: 'Ongeldig beveiligingsniveau.' });
     }
-    if (!db.state.halls.some((h) => h.id === hallId)) {
+    if (!(await db.findHallById(hallId))) {
       return res.status(404).json({ error: 'Zaal niet gevonden.' });
     }
-    if (!db.state.companies.some((c) => c.id === companyId)) {
+    if (!(await db.findCompanyById(companyId))) {
       return res.status(404).json({ error: 'Company niet gevonden.' });
     }
 
-    // If room ownership changes, drop stale badgeRoomAccess from the old company to uphold tenant rules.
-    if (companyId !== room.companyId) {
-      db.state.badgeRoomAccess = db.state.badgeRoomAccess.filter((a) => a.roomId !== room.id);
-    }
+    const updated = await db.updateRoom(
+      existing.id,
+      { hallId, companyId, name, rackCount, securityLevel },
+      { clearAccessIfCompanyChanged: companyId !== existing.companyId }
+    );
 
-    room.hallId = hallId;
-    room.companyId = companyId;
-    room.name = name;
-    room.rackCount = rackCount;
-    room.securityLevel = securityLevel;
-    db.save();
-
-    broadcastChange('infrastructure', 'updated', { roomId: room.id, companyId });
-    return res.status(200).json(db.enrichRoom(room));
+    broadcastChange('infrastructure', 'updated', { roomId: updated.id, companyId });
+    return res.status(200).json(updated);
   });
 
-  // DELETE /api/rooms/:id -> Superadmin deletes a server room and cleans up badge permissions
-  router.delete('/rooms/:id', authenticate, requireRoles('superadmin'), (req, res) => {
-    const idx = db.state.serverRooms.findIndex((r) => r.id === req.params.id);
-    if (idx === -1) {
+  // DELETE /api/rooms/:id -> Superadmin deletes a server room (cascades badge_room_access)
+  router.delete('/rooms/:id', authenticate, requireRoles('superadmin'), async (req, res) => {
+    const existing = await db.findRoomById(req.params.id);
+    if (!existing) {
       return res.status(404).json({ error: 'Serverruimte niet gevonden.' });
     }
 
-    const [removed] = db.state.serverRooms.splice(idx, 1);
-    db.state.badgeRoomAccess = db.state.badgeRoomAccess.filter((a) => a.roomId !== removed.id);
-    db.save();
+    await db.deleteRoom(existing.id);
 
-    broadcastChange('infrastructure', 'deleted', { roomId: removed.id, companyId: removed.companyId });
-    broadcastChange('badgeowners', 'updated', { companyId: removed.companyId });
+    broadcastChange('infrastructure', 'deleted', { roomId: existing.id, companyId: existing.companyId });
+    broadcastChange('badgeowners', 'updated', { companyId: existing.companyId });
 
-    return res.status(200).json({ message: 'Serverruimte verwijderd.', id: removed.id });
+    return res.status(200).json({ message: 'Serverruimte verwijderd.', id: existing.id });
   });
 
   return router;

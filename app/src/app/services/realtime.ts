@@ -4,9 +4,8 @@ import { Auth } from './auth';
 
 /**
  * Native WebSocket service using Angular Signals (zero RxJS).
- * Connects via relative /ws path (proxied through src/proxy.conf.json),
- * reconnects with exponential backoff, and increments `eventTick`
- * so active views silently re-fetch without hard refresh.
+ * Security: Connects to /ws without any token in the URL query string and
+ * sends { type: 'auth', token } as the first frame after opening.
  */
 @Injectable({ providedIn: 'root' })
 export class Realtime {
@@ -47,19 +46,30 @@ export class Realtime {
 
     this.clearReconnectTimer();
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/ws?token=${encodeURIComponent(token)}`;
+    const wsUrl = `${protocol}//${window.location.host}/ws`;
     const ws = new WebSocket(wsUrl);
     this.socket = ws;
 
     ws.onopen = () => {
-      this.connected.set(true);
-      this.reconnectDelayMs = 1000;
+      // Authenticate via frame payload rather than exposing JWT in URL/server access logs
+      const activeToken = this.auth.getToken();
+      if (!activeToken) {
+        ws.close();
+        return;
+      }
+      ws.send(JSON.stringify({ type: 'auth', token: activeToken }));
     };
 
     ws.onmessage = (msgEvent) => {
       try {
         const parsed = JSON.parse(String(msgEvent.data)) as RealtimeEvent;
         this.lastEvent.set(parsed);
+
+        if (parsed.topic === 'system' && parsed.action === 'connected') {
+          this.connected.set(true);
+          this.reconnectDelayMs = 1000;
+          return;
+        }
 
         if (parsed.topic !== 'system') {
           this.eventTick.update((tick) => tick + 1);
@@ -82,7 +92,12 @@ export class Realtime {
     ws.onclose = (closeEvent) => {
       this.connected.set(false);
       this.socket = null;
-      if (!this.manualDisconnect && this.auth.isAuthenticated() && closeEvent.code !== 4001) {
+      if (
+        !this.manualDisconnect &&
+        this.auth.isAuthenticated() &&
+        closeEvent.code !== 4001 &&
+        closeEvent.code !== 4002
+      ) {
         this.scheduleReconnect();
       }
     };

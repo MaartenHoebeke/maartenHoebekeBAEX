@@ -4,8 +4,10 @@ import { createDatabase } from './db/database.js';
 import { initRealtime } from './ws/realtime.js';
 import { createApp } from './app.js';
 
-export function startServer({ port = config.port, dbPath } = {}) {
-  const db = createDatabase(dbPath);
+export async function startServer({ port = config.port, dbConfig } = {}) {
+  const db = createDatabase(dbConfig);
+  await db.init();
+
   let realtime = null;
 
   // Late-bound broadcaster so routes can emit events after HTTP + WS server initialize.
@@ -31,5 +33,13 @@ export function startServer({ port = config.port, dbPath } = {}) {
 
 // Start server directly when executed as main entry point
 if (import.meta.url === `file://${process.argv[1]}`) {
-  startServer();
+  const ctx = await startServer();
+  const shutdown = async () => {
+    ctx.realtime.closeAll();
+    await new Promise((resolve) => ctx.server.close(resolve));
+    await ctx.db.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 }

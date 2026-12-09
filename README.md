@@ -8,12 +8,12 @@ Fullstack webapplicatie voor het beheer en de realtime verificatie van toegangsb
 
 De applicatie bestaat uit twee onderdelen:
 
-1. **`api/` — REST API & WebSocket server (Node.js + Express + `ws`)**
-   - Draait standaard op `http://localhost:3000` (WebSocket endpoint op `ws://localhost:3000/ws`).
+1. **`api/` — REST API & WebSocket server (Node.js + Express + `ws` + MySQL)**
+   - Draait standaard op poort `3000` (configureerbaar via `api/.env`).
    - Voorziet zowel het beheerportaal als fysieke entry point scanners van toegangsdata.
-   - Gebruikt een JSON-gepersisteerde datastore (`api/data/database.json`) die **automatisch geseed wordt** bij de eerste start — er is dus geen externe database-installatie nodig.
+   - Verbindt met **MySQL** via `mysql2/promise` op basis van [`schema.sql`](api/sql/schema.sql) en [`seed.sql`](api/sql/seed.sql). Bij de eerste start wordt de database automatisch aangemaakt en geseed als de `users`-tabel leeg is.
 2. **`app/` — Frontend (Angular 22 Standalone + Signals)**
-   - Draait standaard op `http://localhost:4200`.
+   - Draait standaard op `http://localhost:4200` en proxiet `/api` en `/ws` via [`proxy.conf.json`](app/src/proxy.conf.json).
    - Gebouwd **volledig zonder RxJS** (`fetch()` + `async/await` + Angular `signal()`, `computed()`, `effect()`).
    - Slaat JWT-tokens uitsluitend op in `sessionStorage` (`dc_access_token`).
    - Houdt alle schermen realtime up-to-date via **WebSockets zonder harde pagina-refresh**.
@@ -22,9 +22,25 @@ De applicatie bestaat uit twee onderdelen:
 
 ## Opstarten (lokaal draaien)
 
-> **Vereiste:** Node.js (v20+ / aanbevolen v22+) en npm.
+> **Vereisten:** Node.js (v20+ / v22+), npm en lokale MySQL server.
 
-### 1. API opstarten
+### 1. Lokale MySQL database starten
+
+```bash
+mysql.server start
+```
+
+Optioneel kan je de SQL-bestanden ook rechtstreeks inspecteren of uitvoeren in [`api/sql/schema.sql`](api/sql/schema.sql) en [`api/sql/seed.sql`](api/sql/seed.sql).
+
+### 2. Omgevingsvariabelen instellen (`api/.env`)
+
+```bash
+cp api/.env.example api/.env
+```
+
+Pas indien nodig `DB_USER`, `DB_PASSWORD`, `DB_NAME` en de secrets (`JWT_SECRET`, `SCANNER_API_KEY`) aan in `api/.env`. Het `.env`-bestand staat in `.gitignore` en wordt nooit gecommit.
+
+### 3. API opstarten
 
 ```bash
 cd api
@@ -32,13 +48,13 @@ npm install
 npm start
 ```
 
-De API draait nu op `http://localhost:3000`. Bij de eerste start wordt `api/data/database.json` automatisch aangemaakt en gevuld met demodata.
+Bij de eerste start maakt de API automatisch het MySQL-schema aan via [`schema.sql`](api/sql/schema.sql) en vult de demodata in als er nog geen gebruikers bestaan.
 
 Handige extra commando's in `api/`:
-- `npm run seed` — reset de database terug naar de initiële demodata.
-- `npm test` — draait de geautomatiseerde integratietests (RBAC, bedrijfsregels, scannerlogica en WebSockets).
+- `npm run seed` — reset de MySQL-database terug naar de initiële demodata.
+- `npm test` — draait de geautomatiseerde integratietests tegen de lokale MySQL-testdatabase.
 
-### 2. Angular Frontend opstarten
+### 4. Angular Frontend opstarten
 
 Open een tweede terminal:
 
@@ -74,7 +90,7 @@ Open daarna **`http://localhost:4200`** in de browser.
 | **Badgeowner** (Tijdelijk, verlopen) | `tom.vermeulen@cloudnova.be` | `Badge123!` | Verlopen tijdelijke badge (`expired`) |
 | **Badgeowner** (Geschorst) | `koen.maes@finsecure.be` | `Badge123!` | Geschorste badge (`suspended`) |
 
-> **Fysieke Entry Point Scanner API-key:** `X-Scanner-Key: DC-SCANNER-SECRET-2026` (kan gebruikt worden door deurscanners zonder gebruikerslogin).
+> **Fysieke Entry Point Scanner authenticatie:** Deurscanners sturen de header `X-Scanner-Key` mee overeenkomend met `SCANNER_API_KEY` uit `api/.env` (nooit opgeslagen of meegestuurd vanuit de frontend).
 
 ---
 
@@ -120,13 +136,14 @@ Alle beveiligde routes verwachten `Authorization: Bearer <JWT>` in de request he
 
 ---
 
-## Architecturale Notities
+## Architecturale & Beveiligingsnotities
 
 - **Zero RxJS:** Alle API-calls in `app/src/` lopen via de native `fetch()` API in [`Api`](app/src/app/services/api.ts). Reactieve UI-updates gebeuren uitsluitend met Angular Signals (`signal`, `computed`, `effect`).
-- **Dev Proxy:** [`proxy.conf.json`](app/src/proxy.conf.json) proxiet `/api` en `/ws` (WebSockets) transparant door naar `http://localhost:3000`.
-- **Session Storage voor JWT:** [`Auth`](app/src/app/services/auth.ts) bewaart de JWT enkel in `sessionStorage` (`dc_access_token`). Zo kan je verschillende rollen naast elkaar in aparte browsertabbladen testen zonder elkaar te overschrijven.
+- **Dev Proxy:** [`proxy.conf.json`](app/src/proxy.conf.json) proxiet `/api` en `/ws` (WebSockets) transparant door naar de lokale API zonder backend-URLs of secrets in de frontendcode te embedden.
+- **Gevoelige gegevens afgeschermd:** Alle databasegegevens, `JWT_SECRET` en `SCANNER_API_KEY` zitten uitsluitend in `api/.env` (uitgesloten via `.gitignore`). WebSocket-verbindingen sturen geen JWT-token in de URL, maar authenticeren via het eerste JSON-bericht (`{ type: 'auth', token }`) in [`Realtime`](app/src/app/services/realtime.ts) en [`realtime.js`](api/src/ws/realtime.js).
+- **Session Storage voor JWT:** [`Auth`](app/src/app/services/auth.ts) bewaart de JWT enkel in `sessionStorage` (`dc_access_token`), zodat meerdere rollen parallel in aparte browsertabbladen getest kunnen worden.
 - **Realtime updates zonder harde refresh:** Zodra een badgeowner, client, serverruimte of scan verandert, stuurt de backend een WebSocket-event via `/ws`. [`Realtime`](app/src/app/services/realtime.ts) verhoogt de `eventTick`-signal, waardoor actieve componenten via `effect()` stil de relevante data opnieuw ophalen.
-- **Bedrijfsregels afgedwongen in backend én UI:**
+- **Bedrijfsregels afgedwongen in MySQL, backend én UI:**
   - Elke client hoort bij een company (meerdere clients per company, zie `client@cloudnova.be` en `client2@cloudnova.be`).
   - Serverruimtes per company zijn verdeeld over meerdere zalen en datacenters (`DC-BRU-01` en `DC-ANT-02`).
   - Toegang wordt per individuele serverruimte toegekend: pogingen om een badgeowner toegang te geven tot een ruimte van een andere company worden geweigerd (`400 Bad Request`).

@@ -5,13 +5,13 @@ import bcrypt from 'bcryptjs';
 const VALID_BADGE_TYPES = ['permanent', 'temporary'];
 const VALID_BADGE_STATUSES = ['active', 'suspended', 'revoked'];
 
-function validateRoomIdsForCompany(db, roomIds, companyId) {
+async function validateRoomIdsForCompany(db, roomIds, companyId) {
   if (!Array.isArray(roomIds)) {
     return { error: 'roomIds moet een lijst van serverruimte-IDs zijn.' };
   }
   const uniqueIds = [...new Set(roomIds.map((id) => String(id).trim()).filter(Boolean))];
   for (const roomId of uniqueIds) {
-    const room = db.state.serverRooms.find((r) => r.id === roomId);
+    const room = await db.findRoomById(roomId);
     if (!room) {
       return { error: `Serverruimte ${roomId} bestaat niet.` };
     }
@@ -67,59 +67,44 @@ export function createBadgeOwnersRouter(db, authMiddleware, broadcastChange = ()
     '/',
     authenticate,
     requireRoles('superadmin', 'noc_admin', 'security', 'client'),
-    (req, res) => {
-      let badgeOwners = db.state.users.filter((u) => u.role === 'badgeowner');
+    async (req, res) => {
+      const companyId =
+        req.user.role === 'client'
+          ? req.user.companyId
+          : req.query.companyId
+            ? String(req.query.companyId)
+            : null;
 
-      if (req.user.role === 'client') {
-        badgeOwners = badgeOwners.filter((u) => u.companyId === req.user.companyId);
-      } else if (req.query.companyId) {
-        badgeOwners = badgeOwners.filter((u) => u.companyId === String(req.query.companyId));
-      }
+      const list = await db.listBadgeOwners({
+        companyId,
+        status: req.query.status ? String(req.query.status) : null,
+        badgeType: req.query.badgeType ? String(req.query.badgeType) : null,
+        search: req.query.search ? String(req.query.search) : null
+      });
 
-      let enriched = badgeOwners.map((u) => db.enrichBadgeOwner(u));
-
-      if (req.query.status) {
-        const statusFilter = String(req.query.status);
-        enriched = enriched.filter((b) => b.badge?.effectiveStatus === statusFilter);
-      }
-      if (req.query.badgeType) {
-        const typeFilter = String(req.query.badgeType);
-        enriched = enriched.filter((b) => b.badge?.badgeType === typeFilter);
-      }
-      if (req.query.search) {
-        const q = String(req.query.search).trim().toLowerCase();
-        enriched = enriched.filter(
-          (b) =>
-            b.fullName.toLowerCase().includes(q) ||
-            b.email.toLowerCase().includes(q) ||
-            (b.badge?.badgeCode || '').toLowerCase().includes(q) ||
-            (b.companyName || '').toLowerCase().includes(q)
-        );
-      }
-
-      return res.status(200).json(enriched);
+      return res.status(200).json(list);
     }
   );
 
   // GET /api/badgeowners/:id -> Detailed view with tenant/ownership enforcement
-  router.get('/:id', authenticate, (req, res) => {
-    const user = db.state.users.find((u) => u.id === req.params.id && u.role === 'badgeowner');
-    if (!user) {
+  router.get('/:id', authenticate, async (req, res) => {
+    const owner = await db.findBadgeOwnerById(req.params.id);
+    if (!owner) {
       return res.status(404).json({ error: 'Badgeowner niet gevonden.' });
     }
 
-    if (req.user.role === 'client' && user.companyId !== req.user.companyId) {
+    if (req.user.role === 'client' && owner.companyId !== req.user.companyId) {
       return res.status(403).json({ error: 'Geen toegang tot badgeowners van een andere company.' });
     }
-    if (req.user.role === 'badgeowner' && user.id !== req.user.id) {
+    if (req.user.role === 'badgeowner' && owner.id !== req.user.id) {
       return res.status(403).json({ error: 'Je kan alleen je eigen badgegegevens raadplegen.' });
     }
 
-    return res.status(200).json(db.enrichBadgeOwner(user));
+    return res.status(200).json(owner);
   });
 
   // POST /api/badgeowners -> Superadmin, NOC Admin, and Client (creates permanent or temporary badgeowners)
-  router.post('/', authenticate, requireRoles('superadmin', 'noc_admin', 'client'), (req, res) => {
+  router.post('/', authenticate, requireRoles('superadmin', 'noc_admin', 'client'), async (req, res) => {
     const email = String(req.body?.email || '').trim().toLowerCase();
     const password = String(req.body?.password || '');
     const firstName = String(req.body?.firstName || '').trim();
@@ -147,11 +132,11 @@ export function createBadgeOwnersRouter(db, authMiddleware, broadcastChange = ()
       });
     }
 
-    if (!companyId || !db.state.companies.some((c) => c.id === companyId)) {
+    if (!companyId || !(await db.findCompanyById(companyId))) {
       return res.status(400).json({ error: 'Geldige company is verplicht.' });
     }
 
-    if (db.state.users.some((u) => u.email.toLowerCase() === email)) {
+    if (await db.isEmailTaken(email)) {
       return res.status(409).json({ error: 'Dit e-mailadres is al in gebruik.' });
     }
 
@@ -168,103 +153,94 @@ export function createBadgeOwnersRouter(db, authMiddleware, broadcastChange = ()
       return res.status(400).json({ error: scheduleCheck.error });
     }
 
-    const roomCheck = validateRoomIdsForCompany(db, roomIdsInput, companyId);
+    const roomCheck = await validateRoomIdsForCompany(db, roomIdsInput, companyId);
     if (roomCheck.error) {
       return res.status(400).json({ error: roomCheck.error });
     }
 
-    const badgeCode = requestedCode || db.generateNextBadgeCode();
-    if (db.state.badges.some((b) => b.badgeCode.toUpperCase() === badgeCode)) {
+    const badgeCode = requestedCode || (await db.generateNextBadgeCode());
+    if (await db.findBadgeByCode(badgeCode)) {
       return res.status(409).json({ error: 'Deze badgeCode is al in gebruik.' });
     }
 
     const now = new Date().toISOString();
-    const user = {
-      id: `usr-${crypto.randomUUID().slice(0, 8)}`,
-      email,
-      passwordHash: bcrypt.hashSync(password, 10),
-      role: 'badgeowner',
-      firstName,
-      lastName,
-      phone,
-      companyId,
-      createdAt: now,
-      updatedAt: now
-    };
+    const userId = `usr-${crypto.randomUUID().slice(0, 8)}`;
+    const badgeId = `bdg-${crypto.randomUUID().slice(0, 8)}`;
 
-    const badge = {
-      id: `bdg-${crypto.randomUUID().slice(0, 8)}`,
-      userId: user.id,
-      companyId,
-      badgeCode,
-      badgeType,
-      status,
-      validFrom: scheduleCheck.validFrom,
-      validUntil: scheduleCheck.validUntil,
-      notes,
-      createdBy: req.user.id,
-      createdAt: now,
-      updatedAt: now
-    };
+    const created = await db.createBadgeOwner({
+      user: {
+        id: userId,
+        email,
+        passwordHash: bcrypt.hashSync(password, 10),
+        firstName,
+        lastName,
+        phone,
+        companyId,
+        createdAt: now,
+        updatedAt: now
+      },
+      badge: {
+        id: badgeId,
+        companyId,
+        badgeCode,
+        badgeType,
+        status,
+        validFrom: scheduleCheck.validFrom,
+        validUntil: scheduleCheck.validUntil,
+        notes,
+        createdBy: req.user.id,
+        createdAt: now,
+        updatedAt: now
+      },
+      roomIds: roomCheck.roomIds,
+      grantedBy: req.user.id
+    });
 
-    db.state.users.push(user);
-    db.state.badges.push(badge);
-    for (const roomId of roomCheck.roomIds) {
-      db.state.badgeRoomAccess.push({
-        badgeId: badge.id,
-        roomId,
-        grantedBy: req.user.id,
-        grantedAt: now
-      });
-    }
-
-    db.save();
-    broadcastChange('badgeowners', 'created', { userId: user.id, companyId });
-
-    return res.status(201).json(db.enrichBadgeOwner(user));
+    broadcastChange('badgeowners', 'created', { userId: created.id, companyId });
+    return res.status(201).json(created);
   });
 
   // PUT /api/badgeowners/:id -> Update badgeowner details, badge validity, and granular room access
-  router.put('/:id', authenticate, requireRoles('superadmin', 'noc_admin', 'client'), (req, res) => {
-    const user = db.state.users.find((u) => u.id === req.params.id && u.role === 'badgeowner');
-    if (!user) {
+  router.put('/:id', authenticate, requireRoles('superadmin', 'noc_admin', 'client'), async (req, res) => {
+    const existing = await db.findBadgeOwnerById(req.params.id);
+    if (!existing) {
       return res.status(404).json({ error: 'Badgeowner niet gevonden.' });
     }
 
-    if (req.user.role === 'client' && user.companyId !== req.user.companyId) {
+    if (req.user.role === 'client' && existing.companyId !== req.user.companyId) {
       return res.status(403).json({ error: 'Geen rechten om badgeowners van een andere company te wijzigen.' });
     }
 
-    const badge = db.state.badges.find((b) => b.userId === user.id);
+    const badge = existing.badge;
     if (!badge) {
       return res.status(404).json({ error: 'Badge record ontbreekt voor deze gebruiker.' });
     }
 
-    let companyId = user.companyId;
-    if (req.body?.companyId !== undefined && req.body.companyId !== user.companyId) {
+    let companyId = existing.companyId;
+    if (req.body?.companyId !== undefined && req.body.companyId !== existing.companyId) {
       if (req.user.role === 'client') {
         return res.status(403).json({ error: 'Een client kan een badgeowner niet naar een andere company verplaatsen.' });
       }
       const requestedCompany = String(req.body.companyId).trim();
-      if (!db.state.companies.some((c) => c.id === requestedCompany)) {
+      if (!(await db.findCompanyById(requestedCompany))) {
         return res.status(400).json({ error: 'Geldige company is verplicht.' });
       }
       companyId = requestedCompany;
     }
 
     const email =
-      req.body?.email !== undefined ? String(req.body.email).trim().toLowerCase() : user.email;
+      req.body?.email !== undefined ? String(req.body.email).trim().toLowerCase() : existing.email;
     const firstName =
-      req.body?.firstName !== undefined ? String(req.body.firstName).trim() : user.firstName;
+      req.body?.firstName !== undefined ? String(req.body.firstName).trim() : existing.firstName;
     const lastName =
-      req.body?.lastName !== undefined ? String(req.body.lastName).trim() : user.lastName;
-    const phone = req.body?.phone !== undefined ? String(req.body.phone).trim() : user.phone;
+      req.body?.lastName !== undefined ? String(req.body.lastName).trim() : existing.lastName;
+    const phone = req.body?.phone !== undefined ? String(req.body.phone).trim() : existing.phone;
     const newPassword = req.body?.password !== undefined ? String(req.body.password) : '';
 
     if (!email || !email.includes('@') || !firstName || !lastName) {
       return res.status(400).json({ error: 'Voornaam, achternaam en geldig e-mailadres zijn verplicht.' });
     }
-    if (db.state.users.some((u) => u.id !== user.id && u.email.toLowerCase() === email)) {
+    if (await db.isEmailTaken(email, existing.id)) {
       return res.status(409).json({ error: 'Dit e-mailadres is al in gebruik.' });
     }
     if (newPassword && newPassword.length < 6) {
@@ -293,51 +269,43 @@ export function createBadgeOwnersRouter(db, authMiddleware, broadcastChange = ()
 
     let nextRoomIds = null;
     if (req.body?.roomIds !== undefined) {
-      const roomCheck = validateRoomIdsForCompany(db, req.body.roomIds, companyId);
+      const roomCheck = await validateRoomIdsForCompany(db, req.body.roomIds, companyId);
       if (roomCheck.error) {
         return res.status(400).json({ error: roomCheck.error });
       }
       nextRoomIds = roomCheck.roomIds;
-    } else if (companyId !== user.companyId) {
-      // Drop room permissions from previous company if company changed without explicit roomIds
+    } else if (companyId !== existing.companyId) {
       nextRoomIds = [];
     }
 
     const now = new Date().toISOString();
-    user.email = email;
-    user.firstName = firstName;
-    user.lastName = lastName;
-    user.phone = phone;
-    user.companyId = companyId;
-    if (newPassword) {
-      user.passwordHash = bcrypt.hashSync(newPassword, 10);
-    }
-    user.updatedAt = now;
+    const updated = await db.updateBadgeOwner({
+      userId: existing.id,
+      badgeId: badge.id,
+      userFields: {
+        email,
+        firstName,
+        lastName,
+        phone,
+        companyId,
+        passwordHash: newPassword ? bcrypt.hashSync(newPassword, 10) : null,
+        updatedAt: now
+      },
+      badgeFields: {
+        companyId,
+        badgeType,
+        status,
+        validFrom: scheduleCheck.validFrom,
+        validUntil: scheduleCheck.validUntil,
+        notes,
+        updatedAt: now
+      },
+      nextRoomIds,
+      grantedBy: req.user.id
+    });
 
-    badge.companyId = companyId;
-    badge.badgeType = badgeType;
-    badge.status = status;
-    badge.validFrom = scheduleCheck.validFrom;
-    badge.validUntil = scheduleCheck.validUntil;
-    badge.notes = notes;
-    badge.updatedAt = now;
-
-    if (nextRoomIds !== null) {
-      db.state.badgeRoomAccess = db.state.badgeRoomAccess.filter((a) => a.badgeId !== badge.id);
-      for (const roomId of nextRoomIds) {
-        db.state.badgeRoomAccess.push({
-          badgeId: badge.id,
-          roomId,
-          grantedBy: req.user.id,
-          grantedAt: now
-        });
-      }
-    }
-
-    db.save();
-    broadcastChange('badgeowners', 'updated', { userId: user.id, companyId });
-
-    return res.status(200).json(db.enrichBadgeOwner(user));
+    broadcastChange('badgeowners', 'updated', { userId: updated.id, companyId });
+    return res.status(200).json(updated);
   });
 
   // PATCH /api/badgeowners/:id/status -> Quick status switch (active | suspended | revoked)
@@ -345,12 +313,12 @@ export function createBadgeOwnersRouter(db, authMiddleware, broadcastChange = ()
     '/:id/status',
     authenticate,
     requireRoles('superadmin', 'noc_admin', 'client'),
-    (req, res) => {
-      const user = db.state.users.find((u) => u.id === req.params.id && u.role === 'badgeowner');
-      if (!user) {
+    async (req, res) => {
+      const existing = await db.findBadgeOwnerById(req.params.id);
+      if (!existing) {
         return res.status(404).json({ error: 'Badgeowner niet gevonden.' });
       }
-      if (req.user.role === 'client' && user.companyId !== req.user.companyId) {
+      if (req.user.role === 'client' && existing.companyId !== req.user.companyId) {
         return res.status(403).json({ error: 'Geen rechten op badgeowners van een andere company.' });
       }
 
@@ -359,47 +327,39 @@ export function createBadgeOwnersRouter(db, authMiddleware, broadcastChange = ()
         return res.status(400).json({ error: 'Status moet active, suspended of revoked zijn.' });
       }
 
-      const badge = db.state.badges.find((b) => b.userId === user.id);
-      if (!badge) {
+      if (!existing.badge) {
         return res.status(404).json({ error: 'Badge niet gevonden.' });
       }
 
-      badge.status = status;
-      badge.updatedAt = new Date().toISOString();
-      db.save();
-      broadcastChange('badgeowners', 'status_changed', { userId: user.id, companyId: user.companyId });
+      const updated = await db.updateBadgeStatus(existing.id, status);
+      broadcastChange('badgeowners', 'status_changed', {
+        userId: updated.id,
+        companyId: updated.companyId
+      });
 
-      return res.status(200).json(db.enrichBadgeOwner(user));
+      return res.status(200).json(updated);
     }
   );
 
-  // DELETE /api/badgeowners/:id -> Remove badgeowner, badge, and room access records
+  // DELETE /api/badgeowners/:id -> Remove badgeowner, badge, and room access records (via ON DELETE CASCADE)
   router.delete(
     '/:id',
     authenticate,
     requireRoles('superadmin', 'noc_admin', 'client'),
-    (req, res) => {
-      const idx = db.state.users.findIndex((u) => u.id === req.params.id && u.role === 'badgeowner');
-      if (idx === -1) {
+    async (req, res) => {
+      const existing = await db.findBadgeOwnerById(req.params.id);
+      if (!existing) {
         return res.status(404).json({ error: 'Badgeowner niet gevonden.' });
       }
 
-      const user = db.state.users[idx];
-      if (req.user.role === 'client' && user.companyId !== req.user.companyId) {
+      if (req.user.role === 'client' && existing.companyId !== req.user.companyId) {
         return res.status(403).json({ error: 'Geen rechten om badgeowners van een andere company te verwijderen.' });
       }
 
-      const badgeIds = db.state.badges.filter((b) => b.userId === user.id).map((b) => b.id);
-      db.state.users.splice(idx, 1);
-      db.state.badges = db.state.badges.filter((b) => b.userId !== user.id);
-      db.state.badgeRoomAccess = db.state.badgeRoomAccess.filter(
-        (a) => !badgeIds.includes(a.badgeId)
-      );
+      await db.deleteUser(existing.id);
+      broadcastChange('badgeowners', 'deleted', { userId: existing.id, companyId: existing.companyId });
 
-      db.save();
-      broadcastChange('badgeowners', 'deleted', { userId: user.id, companyId: user.companyId });
-
-      return res.status(200).json({ message: 'Badgeowner verwijderd.', id: user.id });
+      return res.status(200).json({ message: 'Badgeowner verwijderd.', id: existing.id });
     }
   );
 
