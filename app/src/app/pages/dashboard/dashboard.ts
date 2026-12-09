@@ -1,21 +1,24 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { AccessLog, BadgeOwner, Company, ServerRoom } from '../../core/models/domain.models';
-import { ApiService } from '../../core/services/api.service';
-import { AuthService } from '../../core/services/auth.service';
-import { RealtimeService } from '../../core/services/realtime.service';
+import { BadgeOwner } from '../../models/badge-owner';
+import { Company } from '../../models/company';
+import { AccessLog } from '../../models/scanner';
+import { ServerRoom } from '../../models/server-room';
+import { Api } from '../../services/api';
+import { Auth } from '../../services/auth';
+import { Realtime } from '../../services/realtime';
 
 @Component({
   selector: 'app-dashboard',
   imports: [DatePipe, RouterLink],
-  templateUrl: './dashboard.component.html',
-  styleUrl: './dashboard.component.css'
+  templateUrl: './dashboard.html',
+  styleUrl: './dashboard.css'
 })
-export class DashboardComponent {
-  private readonly api = inject(ApiService);
-  readonly auth = inject(AuthService);
-  readonly realtime = inject(RealtimeService);
+export class Dashboard {
+  private readonly api = inject(Api);
+  readonly auth = inject(Auth);
+  readonly realtime = inject(Realtime);
 
   readonly badgeOwners = signal<BadgeOwner[]>([]);
   readonly companies = signal<Company[]>([]);

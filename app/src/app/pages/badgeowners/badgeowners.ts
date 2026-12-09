@@ -1,26 +1,23 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import {
-  BadgeOwner,
-  BadgeStatus,
-  BadgeType,
-  Company,
-  ServerRoom
-} from '../../core/models/domain.models';
-import { ApiService } from '../../core/services/api.service';
-import { AuthService } from '../../core/services/auth.service';
-import { RealtimeService } from '../../core/services/realtime.service';
+import { BadgeStatus, BadgeType } from '../../models/badge';
+import { BadgeOwner } from '../../models/badge-owner';
+import { Company } from '../../models/company';
+import { ServerRoom } from '../../models/server-room';
+import { Api } from '../../services/api';
+import { Auth } from '../../services/auth';
+import { Realtime } from '../../services/realtime';
 
 @Component({
   selector: 'app-badgeowners',
   imports: [DatePipe],
-  templateUrl: './badgeowners.component.html',
-  styleUrl: './badgeowners.component.css'
+  templateUrl: './badgeowners.html',
+  styleUrl: './badgeowners.css'
 })
-export class BadgeownersComponent {
-  private readonly api = inject(ApiService);
-  readonly auth = inject(AuthService);
-  readonly realtime = inject(RealtimeService);
+export class Badgeowners {
+  private readonly api = inject(Api);
+  readonly auth = inject(Auth);
+  readonly realtime = inject(Realtime);
 
   readonly badgeOwners = signal<BadgeOwner[]>([]);
   readonly companies = signal<Company[]>([]);
@@ -116,7 +113,6 @@ export class BadgeownersComponent {
       this.companies.set(companies);
       this.allRooms.set(rooms);
 
-      // Keep inspection modal fresh on live updates
       const currentInspected = this.inspectedOwner();
       if (currentInspected) {
         const refreshed = owners.find((o) => o.id === currentInspected.id) ?? null;
@@ -185,7 +181,6 @@ export class BadgeownersComponent {
 
   onCompanyChange(companyId: string): void {
     this.formCompanyId.set(companyId);
-    // Reset selected rooms when company changes to prevent cross-tenant assignment
     this.formRoomIds.set([]);
   }
 

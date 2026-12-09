@@ -1,24 +1,24 @@
 import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { BadgeOwner } from '../../models/badge-owner';
 import {
   AccessLog,
   AuthorizedBadgesResponse,
-  BadgeOwner,
-  ScannerVerifyResult,
-  ServerRoom
-} from '../../core/models/domain.models';
-import { ApiService } from '../../core/services/api.service';
-import { RealtimeService } from '../../core/services/realtime.service';
+  ScannerVerifyResult
+} from '../../models/scanner';
+import { ServerRoom } from '../../models/server-room';
+import { Api } from '../../services/api';
+import { Realtime } from '../../services/realtime';
 
 @Component({
   selector: 'app-scanner',
   imports: [DatePipe],
-  templateUrl: './scanner.component.html',
-  styleUrl: './scanner.component.css'
+  templateUrl: './scanner.html',
+  styleUrl: './scanner.css'
 })
-export class ScannerComponent {
-  private readonly api = inject(ApiService);
-  readonly realtime = inject(RealtimeService);
+export class Scanner {
+  private readonly api = inject(Api);
+  readonly realtime = inject(Realtime);
 
   readonly rooms = signal<ServerRoom[]>([]);
   readonly badgeOwners = signal<BadgeOwner[]>([]);

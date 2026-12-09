@@ -1,18 +1,19 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { Company, User } from '../../core/models/domain.models';
-import { ApiService } from '../../core/services/api.service';
-import { RealtimeService } from '../../core/services/realtime.service';
+import { Company } from '../../models/company';
+import { User } from '../../models/user';
+import { Api } from '../../services/api';
+import { Realtime } from '../../services/realtime';
 
 @Component({
   selector: 'app-clients',
   imports: [DatePipe],
-  templateUrl: './clients.component.html',
-  styleUrl: './clients.component.css'
+  templateUrl: './clients.html',
+  styleUrl: './clients.css'
 })
-export class ClientsComponent {
-  private readonly api = inject(ApiService);
-  readonly realtime = inject(RealtimeService);
+export class Clients {
+  private readonly api = inject(Api);
+  readonly realtime = inject(Realtime);
 
   readonly clients = signal<User[]>([]);
   readonly companies = signal<Company[]>([]);

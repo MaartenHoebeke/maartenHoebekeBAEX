@@ -1,9 +1,12 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { AccessLog, Badge, ServerRoom, User } from '../../core/models/domain.models';
-import { ApiService } from '../../core/services/api.service';
-import { AuthService } from '../../core/services/auth.service';
-import { RealtimeService } from '../../core/services/realtime.service';
+import { Badge } from '../../models/badge';
+import { AccessLog } from '../../models/scanner';
+import { ServerRoom } from '../../models/server-room';
+import { User } from '../../models/user';
+import { Api } from '../../services/api';
+import { Auth } from '../../services/auth';
+import { Realtime } from '../../services/realtime';
 
 interface ProfileResponse {
   user: User;
@@ -14,13 +17,13 @@ interface ProfileResponse {
 @Component({
   selector: 'app-profile',
   imports: [DatePipe],
-  templateUrl: './profile.component.html',
-  styleUrl: './profile.component.css'
+  templateUrl: './profile.html',
+  styleUrl: './profile.css'
 })
-export class ProfileComponent {
-  private readonly api = inject(ApiService);
-  readonly auth = inject(AuthService);
-  readonly realtime = inject(RealtimeService);
+export class Profile {
+  private readonly api = inject(Api);
+  readonly auth = inject(Auth);
+  readonly realtime = inject(Realtime);
 
   readonly firstName = signal('');
   readonly lastName = signal('');
@@ -36,7 +39,6 @@ export class ProfileComponent {
   readonly isBadgeOwner = computed(() => this.auth.role() === 'badgeowner');
 
   constructor() {
-    // Keep form fields seeded from currentUser
     effect(() => {
       const user = this.auth.currentUser();
       if (user) {
@@ -49,7 +51,6 @@ export class ProfileComponent {
       }
     });
 
-    // Load personal scan history for badgeowners and refresh on live WebSocket ticks
     effect(() => {
       this.realtime.eventTick();
       const role = this.auth.role();

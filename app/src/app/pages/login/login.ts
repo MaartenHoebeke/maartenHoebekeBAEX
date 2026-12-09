@@ -1,6 +1,6 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { AuthService } from '../../core/services/auth.service';
+import { Auth } from '../../services/auth';
 
 interface DemoAccount {
   label: string;
@@ -19,11 +19,11 @@ const DEMO_ACCOUNTS: DemoAccount[] = [
 
 @Component({
   selector: 'app-login',
-  templateUrl: './login.component.html',
-  styleUrl: './login.component.css'
+  templateUrl: './login.html',
+  styleUrl: './login.css'
 })
-export class LoginComponent implements OnInit {
-  private readonly auth = inject(AuthService);
+export class Login implements OnInit {
+  private readonly auth = inject(Auth);
   private readonly router = inject(Router);
 
   readonly email = signal('');

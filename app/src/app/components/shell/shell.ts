@@ -1,8 +1,8 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { UserRole } from '../../models/domain.models';
-import { AuthService } from '../../services/auth.service';
-import { RealtimeService } from '../../services/realtime.service';
+import { UserRole } from '../../models/user';
+import { Auth } from '../../services/auth';
+import { Realtime } from '../../services/realtime';
 
 interface NavItem {
   label: string;
@@ -61,12 +61,12 @@ const ROLE_LABELS: Record<UserRole, string> = {
 @Component({
   selector: 'app-shell',
   imports: [RouterOutlet, RouterLink, RouterLinkActive],
-  templateUrl: './shell.component.html',
-  styleUrl: './shell.component.css'
+  templateUrl: './shell.html',
+  styleUrl: './shell.css'
 })
-export class ShellComponent {
-  readonly auth = inject(AuthService);
-  readonly realtime = inject(RealtimeService);
+export class Shell {
+  readonly auth = inject(Auth);
+  readonly realtime = inject(Realtime);
 
   readonly mobileMenuOpen = signal(false);
 

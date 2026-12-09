@@ -1,24 +1,21 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
-import {
-  Company,
-  Datacenter,
-  SecurityLevel,
-  User,
-  UserRole
-} from '../../core/models/domain.models';
-import { ApiService } from '../../core/services/api.service';
-import { AuthService } from '../../core/services/auth.service';
-import { RealtimeService } from '../../core/services/realtime.service';
+import { Company } from '../../models/company';
+import { Datacenter } from '../../models/datacenter';
+import { SecurityLevel } from '../../models/server-room';
+import { User, UserRole } from '../../models/user';
+import { Api } from '../../services/api';
+import { Auth } from '../../services/auth';
+import { Realtime } from '../../services/realtime';
 
 @Component({
   selector: 'app-infrastructure',
-  templateUrl: './infrastructure.component.html',
-  styleUrl: './infrastructure.component.css'
+  templateUrl: './infrastructure.html',
+  styleUrl: './infrastructure.css'
 })
-export class InfrastructureComponent {
-  private readonly api = inject(ApiService);
-  readonly auth = inject(AuthService);
-  readonly realtime = inject(RealtimeService);
+export class Infrastructure {
+  private readonly api = inject(Api);
+  readonly auth = inject(Auth);
+  readonly realtime = inject(Realtime);
 
   readonly isSuperadmin = computed(() => this.auth.role() === 'superadmin');
   readonly activeTab = signal<'infra' | 'companies' | 'staff'>('infra');
