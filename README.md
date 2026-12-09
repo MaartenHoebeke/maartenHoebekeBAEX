@@ -147,3 +147,91 @@ Alle beveiligde routes verwachten `Authorization: Bearer <JWT>` in de request he
   - Elke client hoort bij een company (meerdere clients per company, zie `client@cloudnova.be` en `client2@cloudnova.be`).
   - Serverruimtes per company zijn verdeeld over meerdere zalen en datacenters (`DC-BRU-01` en `DC-ANT-02`).
   - Toegang wordt per individuele serverruimte toegekend: pogingen om een badgeowner toegang te geven tot een ruimte van een andere company worden geweigerd (`400 Bad Request`).
+
+
+---
+
+
+## AI-logboek
+
+### Gebruikte tools
+Voor dit project heb ik enkel Antigravity gebruikt met het model Orchestrator Gemini 4 Neon High
+
+### Prompt 1
+Opdracht
+Bouw een fullstackapplicatie voor het beheer van toegangsbadges in een datacenter.
+Architectuur
+De applicatie bestaat uit twee delen:
+• REST API (Express, Node.js): nodig om de entry point scanners van gegevens te voorzien.
+• Frontend (Angular 22): bedoeld voor het beheer door de volgende rollen.
+Rollen
+Rol
+Bevoegdheden
+Superadmin
+God mode: volledige toegang tot alles
+NOC admins
+Beheren clients en badgeowners
+Security
+Raadplegen de gegevens en de status van badgeowners
+Clients
+Maken badgeowners aan (langdurig en tijdelijk)
+Badgeowners
+Passen hun persoonlijke gegevens aan
+
+Bedrijfsregels
+• Elke client maakt deel uit van een company.
+• Een company kan meerdere clients hebben.
+• Elke company heeft serverruimtes in meerdere zalen, die verspreid zijn over meerdere datacenters.
+• Niet elke badgeowner heeft toegang tot alle lokalen van zijn werkgever.
+README.md
+In de root van je repository staat een README.md met:
+• de stappen om de API en de Angular-app op te starten, zodat je lesgever ze zonder vragen kan draaien
+• de login van 2 accounts (Superadmin & Client)
+• een tabel met je endpoints: methode, URL, wat er in de body zit en welke statuscodes je terugstuurt
+
+
+Extra context (heel belangrijk):
+polling of websockets voor de pagina dynamisch te houden en niet zelf te moeten refreshen.
+GEEN HARDE REFRESH!!
+
+Session storage gebruiken (JWT)
+
+RXJS NIET GEBRUIKEN!!
+
+Make small atomic commits and put features in features branches + auto merge the feature branches when ready into the main.
+
+Voeg korte en nuttige notities toe.
+
+De app (frontend) gebruikt de LAATSTE VERSIE van angular.
+De api (backend) gebruikt express en node.js.
+
+### Prompt 2
+In de app, zorg onder src/app/:
+- Dat er een components map is met elk een eigen submap met de component in
+- Dat er een guards map is met de nodige guards, zoals auth-guard.ts
+- Dat er een models map is met elk model erin
+- Dat er een pages map met elk een submap waarin de pagina staat (nu is dat de features map)
+- Dat er een services map staat met de services erin
+- Ik heb app.html en app.css verwijdert dus pas app.ts aan
+- Gebruik de nieuwe naamconventie (denk aan api.ts ipv api.service.ts en hetzelfde bij components en guards en models) en auth-guard ipv met een punt ertussen
+- Maak gebruik van een proxy (src/proxy.conf.json)
+
+### Prompt 3
+Waarom werk je met een database.json en geen .sql? Zorg dat ik met een databse kan verbinden. In dit geval is dat lokaal en start ik mijn lokale db met mysql.server start.
+
+Maak ook het .env bestand aan en zie dat gevoelige gegevens nergens worden meegedeeld waar het niet hoort. Zoals de API keys in de frontend of de url!! Zet het ook in de .gitignore
+
+
+### Verbeterde code
+**1.**
+Eén bron van waarheid voor seed-data
+
+seed.js bevat nu alleen nog computeEffectiveBadgeStatus; de dubbele ~400 lijnen JS-seeddata zijn verwijderd.
+resetToSeed() in database.js voert rechtstreeks seed.sql uit via runSqlFile(...).
+
+Er waren veel dubbele lijnen code doorheen 2 bestanden.
+
+**2.**
+7 DELETE-endpoints zijn omgezet naar 204 No Content (res.status(204).send()) op branch feature/delete-204-no-content en met --no-ff gemerged in master
+
+Alle DELETE endpoints gaven een status 200 in plaats van 204.
