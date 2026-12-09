@@ -6,7 +6,7 @@ import { config } from '../config.js';
  * the fresh user record (without passwordHash) to req.user.
  */
 export function createAuthMiddleware(db) {
-  function authenticate(req, res, next) {
+  async function authenticate(req, res, next) {
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       return res.status(401).json({ error: 'Authenticatie vereist (Bearer token ontbreekt).' });
@@ -19,11 +19,11 @@ export function createAuthMiddleware(db) {
 
     try {
       const payload = jwt.verify(token, config.jwtSecret);
-      const user = db.state.users.find((u) => u.id === payload.sub);
+      const user = await db.findUserById(payload.sub);
       if (!user) {
         return res.status(401).json({ error: 'Gebruiker bestaat niet meer.' });
       }
-      req.user = db.sanitizeUser(user);
+      req.user = user;
       return next();
     } catch {
       return res.status(401).json({ error: 'Sessie verlopen of ongeldig token.' });

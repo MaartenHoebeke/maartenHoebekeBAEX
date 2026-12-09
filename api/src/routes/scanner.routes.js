@@ -10,7 +10,7 @@ export function createScannerRouter(db, authMiddleware, broadcastChange = () => 
   router.post(
     '/verify',
     authenticateScannerOrRoles('superadmin', 'noc_admin', 'security'),
-    (req, res) => {
+    async (req, res) => {
       const badgeCode = String(req.body?.badgeCode || '').trim().toUpperCase();
       const roomId = String(req.body?.roomId || '').trim();
 
@@ -18,10 +18,9 @@ export function createScannerRouter(db, authMiddleware, broadcastChange = () => 
         return res.status(400).json({ error: 'badgeCode en roomId zijn verplicht.' });
       }
 
-      const room = db.state.serverRooms.find((r) => r.id === roomId) || null;
-      const enrichedRoom = room ? db.enrichRoom(room) : null;
-      const badge = db.state.badges.find((b) => b.badgeCode.toUpperCase() === badgeCode) || null;
-      const owner = badge ? db.state.users.find((u) => u.id === badge.userId) || null : null;
+      const room = await db.findRoomById(roomId);
+      const badge = await db.findBadgeByCode(badgeCode);
+      const owner = badge ? await db.findBadgeOwnerById(badge.userId) : null;
 
       let granted = false;
       let reason = 'GRANTED';
@@ -43,9 +42,7 @@ export function createScannerRouter(db, authMiddleware, broadcastChange = () => 
         } else {
           const hasExplicitAccess =
             room.companyId === badge.companyId &&
-            db.state.badgeRoomAccess.some(
-              (a) => a.badgeId === badge.id && a.roomId === room.id
-            );
+            (await db.hasBadgeRoomAccess(badge.id, room.id));
 
           if (!hasExplicitAccess) {
             reason = 'NO_ROOM_ACCESS';
@@ -61,23 +58,18 @@ export function createScannerRouter(db, authMiddleware, broadcastChange = () => 
         id: `log-${crypto.randomUUID().slice(0, 8)}`,
         badgeCode,
         badgeId: badge ? badge.id : null,
-        badgeOwnerName: owner ? `${owner.firstName} ${owner.lastName}`.trim() : 'Onbekend',
+        badgeOwnerName: owner ? owner.fullName : 'Onbekend',
         roomId,
-        roomName: enrichedRoom ? enrichedRoom.name : 'Onbekende ruimte',
-        hallName: enrichedRoom ? enrichedRoom.hallName : '-',
-        datacenterName: enrichedRoom ? enrichedRoom.datacenterCode : '-',
-        companyId: enrichedRoom ? enrichedRoom.companyId : badge ? badge.companyId : null,
+        roomName: room ? room.name : 'Onbekende ruimte',
+        hallName: room ? room.hallName : '-',
+        datacenterName: room ? room.datacenterCode : '-',
+        companyId: room ? room.companyId : badge ? badge.companyId : null,
         granted,
         reason,
         scannedAt: timestamp
       };
 
-      db.state.accessLogs.unshift(logEntry);
-      // Keep log history bounded in JSON file
-      if (db.state.accessLogs.length > 250) {
-        db.state.accessLogs.length = 250;
-      }
-      db.save();
+      await db.insertAccessLog(logEntry);
 
       broadcastChange('scans', 'verified', {
         companyId: logEntry.companyId,
@@ -88,8 +80,8 @@ export function createScannerRouter(db, authMiddleware, broadcastChange = () => 
       return res.status(200).json({
         granted,
         reason,
-        badgeOwner: owner ? db.enrichBadgeOwner(owner) : null,
-        room: enrichedRoom,
+        badgeOwner: owner,
+        room,
         timestamp
       });
     }
@@ -99,40 +91,16 @@ export function createScannerRouter(db, authMiddleware, broadcastChange = () => 
   router.get(
     '/rooms/:roomId/authorized-badges',
     authenticateScannerOrRoles('superadmin', 'noc_admin', 'security'),
-    (req, res) => {
-      const room = db.state.serverRooms.find((r) => r.id === req.params.roomId);
+    async (req, res) => {
+      const room = await db.findRoomById(req.params.roomId);
       if (!room) {
         return res.status(404).json({ error: 'Serverruimte niet gevonden.' });
       }
 
-      const authorizedBadgeIds = new Set(
-        db.state.badgeRoomAccess
-          .filter((a) => a.roomId === room.id)
-          .map((a) => a.badgeId)
-      );
-
-      const badges = db.state.badges
-        .filter((b) => {
-          if (!authorizedBadgeIds.has(b.id)) return false;
-          if (b.companyId !== room.companyId) return false;
-          return computeEffectiveBadgeStatus(b) === 'active';
-        })
-        .map((b) => {
-          const owner = db.state.users.find((u) => u.id === b.userId);
-          return {
-            badgeId: b.id,
-            badgeCode: b.badgeCode,
-            badgeType: b.badgeType,
-            validFrom: b.validFrom,
-            validUntil: b.validUntil,
-            ownerId: owner ? owner.id : null,
-            ownerName: owner ? `${owner.firstName} ${owner.lastName}`.trim() : 'Onbekend',
-            ownerEmail: owner ? owner.email : null
-          };
-        });
+      const badges = await db.listAuthorizedBadgesForRoom(room);
 
       return res.status(200).json({
-        room: db.enrichRoom(room),
+        room,
         authorizedCount: badges.length,
         badges
       });
@@ -140,23 +108,26 @@ export function createScannerRouter(db, authMiddleware, broadcastChange = () => 
   );
 
   // GET /api/scanner/logs -> Live scan audit log filtered by role/tenant
-  router.get('/logs', authenticate, (req, res) => {
-    let logs = [...db.state.accessLogs];
+  router.get('/logs', authenticate, async (req, res) => {
+    let companyId = null;
+    let badgeId = null;
 
     if (req.user.role === 'client') {
-      logs = logs.filter((l) => l.companyId === req.user.companyId);
+      companyId = req.user.companyId;
     } else if (req.user.role === 'badgeowner') {
-      const ownBadge = db.state.badges.find((b) => b.userId === req.user.id);
-      logs = ownBadge ? logs.filter((l) => l.badgeId === ownBadge.id) : [];
+      const own = await db.findBadgeOwnerById(req.user.id);
+      if (!own?.badge) {
+        return res.status(200).json([]);
+      }
+      badgeId = own.badge.id;
     }
-
-    // Sort newest first
-    logs.sort((a, b) => new Date(b.scannedAt).getTime() - new Date(a.scannedAt).getTime());
 
     const limit = Number(req.query.limit);
-    if (Number.isFinite(limit) && limit > 0) {
-      logs = logs.slice(0, limit);
-    }
+    const logs = await db.listAccessLogs({
+      companyId,
+      badgeId,
+      limit: Number.isFinite(limit) && limit > 0 ? limit : null
+    });
 
     return res.status(200).json(logs);
   });

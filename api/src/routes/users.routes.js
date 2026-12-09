@@ -9,16 +9,14 @@ export function createUsersRouter(db, authMiddleware, broadcastChange = () => {}
   const { authenticate, requireRoles } = authMiddleware;
 
   // GET /api/users -> Superadmin God Mode: inspect all system accounts
-  router.get('/', authenticate, requireRoles('superadmin'), (req, res) => {
-    let users = db.state.users;
-    if (req.query.role) {
-      users = users.filter((u) => u.role === String(req.query.role));
-    }
-    return res.status(200).json(users.map((u) => db.sanitizeUser(u)));
+  router.get('/', authenticate, requireRoles('superadmin'), async (req, res) => {
+    const role = req.query.role ? String(req.query.role) : null;
+    const users = await db.listUsers({ role });
+    return res.status(200).json(users);
   });
 
   // POST /api/users -> Superadmin creates staff (superadmin, noc_admin, security) or client accounts
-  router.post('/', authenticate, requireRoles('superadmin'), (req, res) => {
+  router.post('/', authenticate, requireRoles('superadmin'), async (req, res) => {
     const email = String(req.body?.email || '').trim().toLowerCase();
     const password = String(req.body?.password || '');
     const role = String(req.body?.role || '').trim();
@@ -40,17 +38,17 @@ export function createUsersRouter(db, authMiddleware, broadcastChange = () => {}
     }
 
     if (role === 'client') {
-      if (!companyId || !db.state.companies.some((c) => c.id === companyId)) {
+      if (!companyId || !(await db.findCompanyById(companyId))) {
         return res.status(400).json({ error: 'Een client moet gekoppeld worden aan een geldige company.' });
       }
     }
 
-    if (db.state.users.some((u) => u.email.toLowerCase() === email)) {
+    if (await db.isEmailTaken(email)) {
       return res.status(409).json({ error: 'Dit e-mailadres is al geregistreerd.' });
     }
 
     const now = new Date().toISOString();
-    const user = {
+    const user = await db.createUser({
       id: `usr-${crypto.randomUUID().slice(0, 8)}`,
       email,
       passwordHash: bcrypt.hashSync(password, 10),
@@ -61,50 +59,38 @@ export function createUsersRouter(db, authMiddleware, broadcastChange = () => {}
       companyId: role === 'client' ? companyId : null,
       createdAt: now,
       updatedAt: now
-    };
+    });
 
-    db.state.users.push(user);
-    db.save();
     broadcastChange('users', 'created', { userId: user.id, companyId: user.companyId });
     if (role === 'client') {
       broadcastChange('clients', 'created', { userId: user.id, companyId: user.companyId });
     }
 
-    return res.status(201).json(db.sanitizeUser(user));
+    return res.status(201).json(user);
   });
 
   // DELETE /api/users/:id -> Superadmin deletes an account (prevent deleting self)
-  router.delete('/:id', authenticate, requireRoles('superadmin'), (req, res) => {
+  router.delete('/:id', authenticate, requireRoles('superadmin'), async (req, res) => {
     if (req.params.id === req.user.id) {
       return res.status(400).json({ error: 'Je kan je eigen actieve superadmin-account niet verwijderen.' });
     }
 
-    const idx = db.state.users.findIndex((u) => u.id === req.params.id);
-    if (idx === -1) {
+    const existing = await db.findUserById(req.params.id);
+    if (!existing) {
       return res.status(404).json({ error: 'Gebruiker niet gevonden.' });
     }
 
-    const [removed] = db.state.users.splice(idx, 1);
+    await db.deleteUser(existing.id);
 
-    // Clean up badge + room access if a badgeowner account was removed here
-    if (removed.role === 'badgeowner') {
-      const removedBadges = db.state.badges
-        .filter((b) => b.userId === removed.id)
-        .map((b) => b.id);
-      db.state.badges = db.state.badges.filter((b) => b.userId !== removed.id);
-      db.state.badgeRoomAccess = db.state.badgeRoomAccess.filter(
-        (a) => !removedBadges.includes(a.badgeId)
-      );
-      broadcastChange('badgeowners', 'deleted', { userId: removed.id, companyId: removed.companyId });
+    if (existing.role === 'badgeowner') {
+      broadcastChange('badgeowners', 'deleted', { userId: existing.id, companyId: existing.companyId });
+    }
+    broadcastChange('users', 'deleted', { userId: existing.id, companyId: existing.companyId });
+    if (existing.role === 'client') {
+      broadcastChange('clients', 'deleted', { userId: existing.id, companyId: existing.companyId });
     }
 
-    db.save();
-    broadcastChange('users', 'deleted', { userId: removed.id, companyId: removed.companyId });
-    if (removed.role === 'client') {
-      broadcastChange('clients', 'deleted', { userId: removed.id, companyId: removed.companyId });
-    }
-
-    return res.status(200).json({ message: 'Gebruiker verwijderd.', id: removed.id });
+    return res.status(200).json({ message: 'Gebruiker verwijderd.', id: existing.id });
   });
 
   return router;
