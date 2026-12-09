@@ -115,12 +115,6 @@
   background: #10b981;
 }
 
-.session-note {
-  margin-top: 6px;
-  font-size: 0.72rem;
-  color: #64748b;
-}
-
 .main-column {
   flex: 1;
   min-width: 0;

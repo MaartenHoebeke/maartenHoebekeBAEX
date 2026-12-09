@@ -25,9 +25,8 @@
     <div class="sidebar-footer">
       <div class="ws-status" [class.online]="realtime.connected()">
         <span class="ws-dot"></span>
-        <span>{{ realtime.connected() ? 'Live WebSocket actief' : 'Herverbinden...' }}</span>
+        <span>{{ realtime.connected() ? 'Live verbonden' : 'Verbinden...' }}</span>
       </div>
-      <div class="session-note">Sessie bewaard in sessionStorage</div>
     </div>
   </aside>
 
