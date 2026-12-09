@@ -1,0 +1,184 @@
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Mijn Profiel &amp; Persoonlijke Gegevens</h1>
+    <p class="page-subtitle">
+      @if (isBadgeOwner()) {
+        Pas je persoonlijke contactgegevens aan en bekijk je actieve datacenter toegangsbadge.
+      } @else {
+        Pas je persoonlijke accountgegevens aan.
+      }
+    </p>
+  </div>
+</div>
+
+<div class="profile-grid">
+  <section class="card">
+    <div class="card-header">
+      <h2 class="card-title">Persoonlijke Gegevens Bewerken</h2>
+      <span class="pill pill-neutral mono">PUT /api/profile</span>
+    </div>
+
+    @if (error(); as errMsg) {
+      <div class="alert alert-error">{{ errMsg }}</div>
+    }
+    @if (success(); as okMsg) {
+      <div class="alert alert-success">{{ okMsg }}</div>
+    }
+
+    <form (submit)="saveProfile($event)" class="form-grid">
+      <div class="field">
+        <label>Voornaam *</label>
+        <input
+          type="text"
+          [value]="firstName()"
+          (input)="firstName.set($any($event.target).value)"
+          required
+        />
+      </div>
+
+      <div class="field">
+        <label>Achternaam *</label>
+        <input
+          type="text"
+          [value]="lastName()"
+          (input)="lastName.set($any($event.target).value)"
+          required
+        />
+      </div>
+
+      <div class="field">
+        <label>E-mailadres *</label>
+        <input
+          type="email"
+          [value]="email()"
+          (input)="email.set($any($event.target).value)"
+          required
+        />
+      </div>
+
+      <div class="field">
+        <label>Telefoonnummer</label>
+        <input
+          type="text"
+          [value]="phone()"
+          (input)="phone.set($any($event.target).value)"
+        />
+      </div>
+
+      <div class="field field-full">
+        <label>Nieuw wachtwoord (optioneel, min. 6 tekens)</label>
+        <input
+          type="password"
+          [value]="password()"
+          (input)="password.set($any($event.target).value)"
+          placeholder="Laat leeg om huidige wachtwoord te behouden"
+        />
+      </div>
+
+      <div class="field field-full">
+        <button type="submit" class="btn btn-primary" [disabled]="saving()">
+          {{ saving() ? 'Opslaan...' : 'Gegevens opslaan' }}
+        </button>
+      </div>
+    </form>
+  </section>
+
+  @if (isBadgeOwner()) {
+    @if (auth.currentBadge(); as badge) {
+      <section class="card badge-card">
+        <div class="badge-card-top">
+          <div>
+            <div class="badge-label">DIGITALE TOEGANGSBADGE</div>
+            <div class="badge-code mono">{{ badge.badgeCode }}</div>
+          </div>
+          <span class="pill" [class]="'pill pill-' + badge.effectiveStatus">
+            {{ badge.effectiveStatus }}
+          </span>
+        </div>
+
+        <div class="badge-details">
+          <div>
+            <span class="muted">Werkgever</span>
+            <div><strong>{{ auth.currentUser()?.companyName || '-' }}</strong></div>
+          </div>
+          <div>
+            <span class="muted">Type</span>
+            <div><strong>{{ badge.badgeType === 'temporary' ? 'Tijdelijk' : 'Langdurig' }}</strong></div>
+          </div>
+          <div>
+            <span class="muted">Geldig vanaf</span>
+            <div>{{ badge.validFrom | date: 'dd/MM/yyyy HH:mm' }}</div>
+          </div>
+          <div>
+            <span class="muted">Geldig tot</span>
+            <div>{{ badge.validUntil ? (badge.validUntil | date: 'dd/MM/yyyy HH:mm') : 'Onbeperkt' }}</div>
+          </div>
+        </div>
+
+        <div style="margin-top: 16px">
+          <div class="muted" style="font-size: 0.82rem; font-weight: 600; margin-bottom: 8px">
+            Toegestane Serverruimtes ({{ auth.currentRooms().length }})
+          </div>
+          @if (auth.currentRooms().length === 0) {
+            <div class="muted">Geen ruimtes toegewezen. Neem contact op met je Client beheerder.</div>
+          } @else {
+            <div class="rooms-list">
+              @for (room of auth.currentRooms(); track room.id) {
+                <div class="room-pill-row">
+                  <div>
+                    <strong>{{ room.name }}</strong>
+                    <div class="muted" style="font-size: 0.78rem">
+                      {{ room.datacenterCode }} ({{ room.datacenterName }}) • {{ room.hallName }}
+                    </div>
+                  </div>
+                  <span class="pill" [class]="'pill pill-' + room.securityLevel">{{ room.securityLevel }}</span>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      </section>
+    }
+  }
+</div>
+
+@if (isBadgeOwner()) {
+  <section class="card" style="margin-top: 16px">
+    <div class="card-header">
+      <h2 class="card-title">Mijn Recente Scans</h2>
+      <span class="pill pill-active">Live via WebSocket</span>
+    </div>
+
+    @if (personalLogs().length === 0) {
+      <div class="empty-state">Nog geen scans geregistreerd voor deze badge.</div>
+    } @else {
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Tijdstip</th>
+              <th>Serverruimte</th>
+              <th>Resultaat</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (log of personalLogs(); track log.id) {
+              <tr>
+                <td class="muted">{{ log.scannedAt | date: 'dd/MM/yyyy HH:mm:ss' }}</td>
+                <td>
+                  <div><strong>{{ log.roomName }}</strong></div>
+                  <div class="muted" style="font-size: 0.78rem">{{ log.datacenterName }} • {{ log.hallName }}</div>
+                </td>
+                <td>
+                  <span class="pill" [class.pill-granted]="log.granted" [class.pill-denied]="!log.granted">
+                    {{ log.granted ? 'TOEGANG' : log.reason }}
+                  </span>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+}

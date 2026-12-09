@@ -1,0 +1,415 @@
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Badgeowners &amp; Toegangsrechten</h1>
+    <p class="page-subtitle">
+      @if (canManage()) {
+        Beheer langdurige en tijdelijke badges en wijs per serverruimte individuele toegang toe.
+      } @else {
+        Alleen-lezen overzicht voor Security: raadpleeg badgehouders, geldigheid en toegangsstatus.
+      }
+    </p>
+  </div>
+
+  @if (canManage()) {
+    <button type="button" class="btn btn-primary" (click)="openCreateModal()">
+      + Nieuwe badgeowner
+    </button>
+  }
+</div>
+
+@if (pageError(); as errMsg) {
+  <div class="alert alert-error">{{ errMsg }}</div>
+}
+
+<div class="card">
+  <div class="toolbar">
+    <input
+      type="search"
+      style="max-width: 280px"
+      placeholder="Zoek naam, e-mail of badgecode..."
+      [value]="searchQuery()"
+      (input)="searchQuery.set($any($event.target).value)"
+    />
+
+    @if (!isClient()) {
+      <select
+        style="max-width: 200px"
+        [value]="companyFilter()"
+        (change)="companyFilter.set($any($event.target).value)"
+      >
+        <option value="">Alle companies</option>
+        @for (c of companies(); track c.id) {
+          <option [value]="c.id">{{ c.name }}</option>
+        }
+      </select>
+    }
+
+    <select
+      style="max-width: 170px"
+      [value]="typeFilter()"
+      (change)="typeFilter.set($any($event.target).value)"
+    >
+      <option value="">Alle types</option>
+      <option value="permanent">Langdurig</option>
+      <option value="temporary">Tijdelijk</option>
+    </select>
+
+    <select
+      style="max-width: 180px"
+      [value]="statusFilter()"
+      (change)="statusFilter.set($any($event.target).value)"
+    >
+      <option value="">Alle statussen</option>
+      <option value="active">Actief</option>
+      <option value="suspended">Geschorst</option>
+      <option value="revoked">Ingetrokken</option>
+      <option value="expired">Verlopen</option>
+    </select>
+  </div>
+
+  @if (loading()) {
+    <div class="empty-state">Badgeowners laden...</div>
+  } @else if (filteredBadgeOwners().length === 0) {
+    <div class="empty-state">Geen badgeowners gevonden voor de gekozen filters.</div>
+  } @else {
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Badge</th>
+            <th>Badgeowner</th>
+            <th>Company</th>
+            <th>Type &amp; Geldigheid</th>
+            <th>Status</th>
+            <th>Toegestane Serverruimtes</th>
+            <th>Acties</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (owner of filteredBadgeOwners(); track owner.id) {
+            <tr>
+              <td>
+                <div class="mono"><strong>{{ owner.badge?.badgeCode || '-' }}</strong></div>
+              </td>
+              <td>
+                <div><strong>{{ owner.fullName }}</strong></div>
+                <div class="muted" style="font-size: 0.82rem">{{ owner.email }}</div>
+                @if (owner.phone) {
+                  <div class="muted" style="font-size: 0.78rem">{{ owner.phone }}</div>
+                }
+              </td>
+              <td>{{ owner.companyName || '-' }}</td>
+              <td>
+                <span
+                  class="pill"
+                  [class.pill-perm]="owner.badge?.badgeType === 'permanent'"
+                  [class.pill-temp]="owner.badge?.badgeType === 'temporary'"
+                >
+                  {{ owner.badge?.badgeType === 'temporary' ? 'Tijdelijk' : 'Langdurig' }}
+                </span>
+                @if (owner.badge?.badgeType === 'temporary' && owner.badge?.validUntil) {
+                  <div class="muted" style="font-size: 0.78rem; margin-top: 4px">
+                    Tot {{ owner.badge?.validUntil | date: 'dd/MM/yyyy HH:mm' }}
+                  </div>
+                }
+              </td>
+              <td>
+                <span
+                  class="pill"
+                  [class]="'pill pill-' + (owner.badge?.effectiveStatus || 'revoked')"
+                >
+                  {{ formatStatusLabel(owner.badge?.effectiveStatus) }}
+                </span>
+              </td>
+              <td>
+                @if (owner.rooms.length === 0) {
+                  <span class="muted">Geen ruimtes toegewezen</span>
+                } @else {
+                  <div class="room-chips">
+                    @for (room of owner.rooms; track room.id) {
+                      <span class="room-chip">
+                        {{ room.datacenterCode }} / {{ room.hallName }} — {{ room.name }}
+                      </span>
+                    }
+                  </div>
+                }
+              </td>
+              <td>
+                <div class="btn-row">
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    (click)="inspectedOwner.set(owner)"
+                  >
+                    Details
+                  </button>
+                  @if (canManage()) {
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm"
+                      (click)="openEditModal(owner)"
+                    >
+                      Bewerk
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm"
+                      (click)="toggleQuickStatus(owner)"
+                    >
+                      {{ owner.badge?.status === 'active' ? 'Schors' : 'Activeer' }}
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-danger btn-sm"
+                      (click)="deleteBadgeOwner(owner)"
+                    >
+                      Verwijder
+                    </button>
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</div>
+
+@if (inspectedOwner(); as detail) {
+  <div class="modal-backdrop" (click)="inspectedOwner.set(null)">
+    <div class="modal-card" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <div>
+          <h2 class="card-title">{{ detail.fullName }}</h2>
+          <div class="mono muted">{{ detail.badge?.badgeCode }} • {{ detail.companyName }}</div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" (click)="inspectedOwner.set(null)">
+          Sluiten
+        </button>
+      </div>
+
+      <div class="detail-grid">
+        <div>
+          <div class="muted">E-mailadres</div>
+          <div><strong>{{ detail.email }}</strong></div>
+        </div>
+        <div>
+          <div class="muted">Telefoon</div>
+          <div><strong>{{ detail.phone || '-' }}</strong></div>
+        </div>
+        <div>
+          <div class="muted">Badge Type</div>
+          <div><strong>{{ detail.badge?.badgeType === 'temporary' ? 'Tijdelijk' : 'Langdurig' }}</strong></div>
+        </div>
+        <div>
+          <div class="muted">Effectieve Status</div>
+          <div>
+            <span class="pill" [class]="'pill pill-' + (detail.badge?.effectiveStatus || 'revoked')">
+              {{ formatStatusLabel(detail.badge?.effectiveStatus) }}
+            </span>
+          </div>
+        </div>
+        <div>
+          <div class="muted">Geldig vanaf</div>
+          <div>{{ detail.badge?.validFrom | date: 'dd/MM/yyyy HH:mm' }}</div>
+        </div>
+        <div>
+          <div class="muted">Geldig tot</div>
+          <div>{{ detail.badge?.validUntil ? (detail.badge?.validUntil | date: 'dd/MM/yyyy HH:mm') : 'Onbeperkt (langdurig)' }}</div>
+        </div>
+      </div>
+
+      @if (detail.badge?.notes) {
+        <div class="notes-box">
+          <div class="muted" style="font-size: 0.78rem">Notitie</div>
+          <div>{{ detail.badge?.notes }}</div>
+        </div>
+      }
+
+      <div style="margin-top: 16px">
+        <div class="muted" style="font-size: 0.82rem; font-weight: 600; margin-bottom: 8px">
+          Toegewezen Serverruimtes ({{ detail.rooms.length }})
+        </div>
+        @if (detail.rooms.length === 0) {
+          <div class="muted">Geen ruimtes toegewezen.</div>
+        } @else {
+          <div class="room-chips">
+            @for (r of detail.rooms; track r.id) {
+              <span class="room-chip">
+                {{ r.datacenterCode }} ({{ r.datacenterName }}) • {{ r.hallName }} • {{ r.name }}
+              </span>
+            }
+          </div>
+        }
+      </div>
+    </div>
+  </div>
+}
+
+@if (modalOpen()) {
+  <div class="modal-backdrop" (click)="closeModal()">
+    <div class="modal-card" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h2 class="card-title">{{ editingId() ? 'Badgeowner bewerken' : 'Nieuwe badgeowner aanmaken' }}</h2>
+        <button type="button" class="btn btn-secondary btn-sm" (click)="closeModal()">Sluiten</button>
+      </div>
+
+      @if (modalError(); as mErr) {
+        <div class="alert alert-error">{{ mErr }}</div>
+      }
+
+      <form (submit)="saveBadgeOwner($event)" class="form-grid">
+        <div class="field">
+          <label>Voornaam *</label>
+          <input
+            type="text"
+            [value]="formFirstName()"
+            (input)="formFirstName.set($any($event.target).value)"
+            required
+          />
+        </div>
+
+        <div class="field">
+          <label>Achternaam *</label>
+          <input
+            type="text"
+            [value]="formLastName()"
+            (input)="formLastName.set($any($event.target).value)"
+            required
+          />
+        </div>
+
+        <div class="field">
+          <label>E-mailadres *</label>
+          <input
+            type="email"
+            [value]="formEmail()"
+            (input)="formEmail.set($any($event.target).value)"
+            required
+          />
+        </div>
+
+        <div class="field">
+          <label>Telefoonnummer</label>
+          <input
+            type="text"
+            [value]="formPhone()"
+            (input)="formPhone.set($any($event.target).value)"
+            placeholder="+32 470 ..."
+          />
+        </div>
+
+        <div class="field">
+          <label>Wachtwoord {{ editingId() ? '(leeg laten = behouden)' : '*' }}</label>
+          <input
+            type="password"
+            [value]="formPassword()"
+            (input)="formPassword.set($any($event.target).value)"
+            [required]="!editingId()"
+            placeholder="Min. 6 tekens"
+          />
+        </div>
+
+        <div class="field">
+          <label>Company *</label>
+          <select
+            [value]="formCompanyId()"
+            [disabled]="isClient()"
+            (change)="onCompanyChange($any($event.target).value)"
+          >
+            @for (c of companies(); track c.id) {
+              <option [value]="c.id">{{ c.name }}</option>
+            }
+          </select>
+        </div>
+
+        <div class="field">
+          <label>Badgetype *</label>
+          <select
+            [value]="formBadgeType()"
+            (change)="formBadgeType.set($any($event.target).value)"
+          >
+            <option value="permanent">Langdurig (permanent)</option>
+            <option value="temporary">Tijdelijk (temporary)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label>Status *</label>
+          <select
+            [value]="formStatus()"
+            (change)="formStatus.set($any($event.target).value)"
+          >
+            <option value="active">Actief</option>
+            <option value="suspended">Geschorst</option>
+            <option value="revoked">Ingetrokken</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label>Geldig vanaf</label>
+          <input
+            type="datetime-local"
+            [value]="formValidFrom()"
+            (input)="formValidFrom.set($any($event.target).value)"
+          />
+        </div>
+
+        @if (formBadgeType() === 'temporary') {
+          <div class="field">
+            <label>Geldig tot (verplicht voor tijdelijk) *</label>
+            <input
+              type="datetime-local"
+              [value]="formValidUntil()"
+              (input)="formValidUntil.set($any($event.target).value)"
+              required
+            />
+          </div>
+        }
+
+        <div class="field field-full">
+          <label>Notitie</label>
+          <input
+            type="text"
+            [value]="formNotes()"
+            (input)="formNotes.set($any($event.target).value)"
+            placeholder="Bijv. externe technieker of zone-beperking"
+          />
+        </div>
+
+        <div class="field field-full">
+          <label>Toegestane Serverruimtes (enkel ruimtes van gekozen company)</label>
+          @if (availableCompanyRooms().length === 0) {
+            <div class="muted">Geen serverruimtes gevonden voor deze company.</div>
+          } @else {
+            <div class="room-checkbox-grid">
+              @for (room of availableCompanyRooms(); track room.id) {
+                <label class="room-checkbox-item">
+                  <input
+                    type="checkbox"
+                    [checked]="formRoomIds().includes(room.id)"
+                    (change)="toggleRoomSelection(room.id)"
+                  />
+                  <div>
+                    <div><strong>{{ room.name }}</strong></div>
+                    <div class="muted" style="font-size: 0.76rem">
+                      {{ room.datacenterCode }} • {{ room.hallName }} • {{ room.securityLevel }}
+                    </div>
+                  </div>
+                </label>
+              }
+            </div>
+          }
+        </div>
+
+        <div class="field-full modal-footer">
+          <button type="button" class="btn btn-secondary" (click)="closeModal()">Annuleren</button>
+          <button type="submit" class="btn btn-primary" [disabled]="saving()">
+            {{ saving() ? 'Opslaan...' : 'Opslaan' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+}
