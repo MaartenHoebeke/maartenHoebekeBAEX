@@ -3,11 +3,29 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mysql from 'mysql2/promise';
 import { config } from '../config.js';
-import { computeEffectiveBadgeStatus, createSeedData } from './seed.js';
+import { computeEffectiveBadgeStatus } from './seed.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const SCHEMA_PATH = path.resolve(__dirname, '../../sql/schema.sql');
+const SEED_PATH = path.resolve(__dirname, '../../sql/seed.sql');
+
+async function runSqlFile(executor, filePath) {
+  const rawSql = fs.readFileSync(filePath, 'utf-8');
+  const withoutComments = rawSql
+    .split('\n')
+    .filter((line) => !line.trim().startsWith('--'))
+    .join('\n');
+
+  const statements = withoutComments
+    .split(';')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+
+  for (const stmt of statements) {
+    await executor.query(stmt);
+  }
+}
 
 function toMysqlDateTime(value) {
   if (!value) return null;
@@ -74,15 +92,7 @@ export class MysqlDatabase {
   }
 
   async applySchema() {
-    const rawSql = fs.readFileSync(SCHEMA_PATH, 'utf-8');
-    const statements = rawSql
-      .split(';')
-      .map((s) => s.trim())
-      .filter((s) => s.length > 0);
-
-    for (const stmt of statements) {
-      await this.pool.query(stmt);
-    }
+    await runSqlFile(this.pool, SCHEMA_PATH);
   }
 
   async close() {
@@ -93,114 +103,25 @@ export class MysqlDatabase {
   }
 
   async resetToSeed() {
-    const seed = createSeedData();
     const conn = await this.pool.getConnection();
     try {
       await conn.beginTransaction();
 
-      // Clear tables in reverse foreign-key dependency order
-      await conn.query('DELETE FROM access_logs');
-      await conn.query('DELETE FROM badge_room_access');
-      await conn.query('DELETE FROM badges');
-      await conn.query('DELETE FROM users');
-      await conn.query('DELETE FROM server_rooms');
-      await conn.query('DELETE FROM halls');
-      await conn.query('DELETE FROM datacenters');
-      await conn.query('DELETE FROM companies');
-
-      for (const c of seed.companies) {
-        await conn.query(
-          'INSERT INTO companies (id, name, vat_number, contact_email, created_at) VALUES (?, ?, ?, ?, ?)',
-          [c.id, c.name, c.vatNumber, c.contactEmail, toMysqlDateTime(c.createdAt)]
-        );
+      // Clear tables in reverse foreign-key dependency order before running seed.sql
+      for (const table of [
+        'access_logs',
+        'badge_room_access',
+        'badges',
+        'users',
+        'server_rooms',
+        'halls',
+        'datacenters',
+        'companies'
+      ]) {
+        await conn.query(`DELETE FROM ${table}`);
       }
 
-      for (const dc of seed.datacenters) {
-        await conn.query(
-          'INSERT INTO datacenters (id, code, name, location, created_at) VALUES (?, ?, ?, ?, ?)',
-          [dc.id, dc.code, dc.name, dc.location, toMysqlDateTime(dc.createdAt)]
-        );
-      }
-
-      for (const h of seed.halls) {
-        await conn.query(
-          'INSERT INTO halls (id, datacenter_id, name, floor, created_at) VALUES (?, ?, ?, ?, ?)',
-          [h.id, h.datacenterId, h.name, h.floor, toMysqlDateTime(h.createdAt)]
-        );
-      }
-
-      for (const r of seed.serverRooms) {
-        await conn.query(
-          'INSERT INTO server_rooms (id, hall_id, company_id, name, rack_count, security_level, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-          [r.id, r.hallId, r.companyId, r.name, r.rackCount, r.securityLevel, toMysqlDateTime(r.createdAt)]
-        );
-      }
-
-      for (const u of seed.users) {
-        await conn.query(
-          'INSERT INTO users (id, email, password_hash, role, first_name, last_name, phone, company_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [
-            u.id,
-            u.email,
-            u.passwordHash,
-            u.role,
-            u.firstName,
-            u.lastName,
-            u.phone,
-            u.companyId,
-            toMysqlDateTime(u.createdAt),
-            toMysqlDateTime(u.updatedAt)
-          ]
-        );
-      }
-
-      for (const b of seed.badges) {
-        await conn.query(
-          'INSERT INTO badges (id, user_id, company_id, badge_code, badge_type, status, valid_from, valid_until, notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [
-            b.id,
-            b.userId,
-            b.companyId,
-            b.badgeCode,
-            b.badgeType,
-            b.status,
-            toMysqlDateTime(b.validFrom),
-            toMysqlDateTime(b.validUntil),
-            b.notes,
-            b.createdBy,
-            toMysqlDateTime(b.createdAt),
-            toMysqlDateTime(b.updatedAt)
-          ]
-        );
-      }
-
-      for (const a of seed.badgeRoomAccess) {
-        await conn.query(
-          'INSERT INTO badge_room_access (badge_id, room_id, granted_by, granted_at) VALUES (?, ?, ?, ?)',
-          [a.badgeId, a.roomId, a.grantedBy, toMysqlDateTime(a.grantedAt)]
-        );
-      }
-
-      for (const l of seed.accessLogs) {
-        await conn.query(
-          'INSERT INTO access_logs (id, badge_code, badge_id, badge_owner_name, room_id, room_name, hall_name, datacenter_name, company_id, granted, reason, scanned_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [
-            l.id,
-            l.badgeCode,
-            l.badgeId,
-            l.badgeOwnerName,
-            l.roomId,
-            l.roomName,
-            l.hallName,
-            l.datacenterName,
-            l.companyId,
-            l.granted ? 1 : 0,
-            l.reason,
-            toMysqlDateTime(l.scannedAt)
-          ]
-        );
-      }
-
+      await runSqlFile(conn, SEED_PATH);
       await conn.commit();
     } catch (err) {
       await conn.rollback();
