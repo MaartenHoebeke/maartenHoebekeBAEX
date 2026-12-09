@@ -3,6 +3,12 @@ import cors from 'cors';
 import { config } from './config.js';
 import { createAuthMiddleware } from './middleware/auth.js';
 import { createAuthRouter, createProfileRouter } from './routes/auth.routes.js';
+import { createCompaniesRouter } from './routes/companies.routes.js';
+import { createInfrastructureRouter } from './routes/infrastructure.routes.js';
+import { createUsersRouter } from './routes/users.routes.js';
+import { createClientsRouter } from './routes/clients.routes.js';
+import { createBadgeOwnersRouter } from './routes/badgeowners.routes.js';
+import { createScannerRouter } from './routes/scanner.routes.js';
 
 /**
  * Builds the Express application with injected database and WebSocket broadcaster
@@ -30,6 +36,12 @@ export function createApp({ db, broadcastChange = () => {}, extraRoutes = null }
 
   app.use('/api/auth', createAuthRouter(db, authMiddleware));
   app.use('/api/profile', createProfileRouter(db, authMiddleware, broadcastChange));
+  app.use('/api/companies', createCompaniesRouter(db, authMiddleware, broadcastChange));
+  app.use('/api', createInfrastructureRouter(db, authMiddleware, broadcastChange));
+  app.use('/api/users', createUsersRouter(db, authMiddleware, broadcastChange));
+  app.use('/api/clients', createClientsRouter(db, authMiddleware, broadcastChange));
+  app.use('/api/badgeowners', createBadgeOwnersRouter(db, authMiddleware, broadcastChange));
+  app.use('/api/scanner', createScannerRouter(db, authMiddleware, broadcastChange));
 
   if (typeof extraRoutes === 'function') {
     extraRoutes(app, { db, authMiddleware, broadcastChange });
