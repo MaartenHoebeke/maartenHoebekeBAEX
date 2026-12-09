@@ -43,21 +43,5 @@
         {{ loading() ? 'Aanmelden...' : 'Aanmelden' }}
       </button>
     </form>
-
-    <div class="demo-section">
-      <div class="demo-title">Snel invullen (Demo-accounts)</div>
-      <div class="demo-chips">
-        @for (acc of demoAccounts; track acc.email) {
-          <button type="button" class="demo-chip" (click)="fillDemo(acc)">
-            <strong>{{ acc.label }}</strong>
-            <span>{{ acc.role }}</span>
-          </button>
-        }
-      </div>
-    </div>
-
-    <div class="security-note">
-      JWT-token wordt uitsluitend opgeslagen in <span class="mono">sessionStorage</span> (per tabblad) en live gesynchroniseerd via WebSockets.
-    </div>
   </div>
 </div>
